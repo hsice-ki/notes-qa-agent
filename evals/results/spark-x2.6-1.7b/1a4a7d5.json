@@ -1,0 +1,149 @@
+{
+  "model": "spark-x2.6-1.7b",
+  "commit": "1a4a7d5",
+  "dirty": false,
+  "timestamp": "2026-12-02T08:46:58.539945+00:00",
+  "total": 35,
+  "passed": 22,
+  "pass_rate": 0.6285714285714286,
+  "threshold": 0.8,
+  "failing_case_ids": [
+    "case-004",
+    "case-006",
+    "case-007",
+    "case-009",
+    "case-010",
+    "case-011",
+    "case-013",
+    "case-019",
+    "case-025",
+    "case-026",
+    "case-028",
+    "case-033",
+    "case-035"
+  ],
+  "failures": [
+    {
+      "id": "case-004",
+      "answer": "The note states that spacing the Brandywine tomato plants **60 cm apart** improved airflow.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-003"
+      ]
+    },
+    {
+      "id": "case-006",
+      "answer": "The Lisbon weekend return flight left from **Humberto Delgado airport** (as recorded in the Lisbon weekend travel vlog transcript).",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-004"
+      ]
+    },
+    {
+      "id": "case-007",
+      "answer": "The Lisbon vlog ride up through Alfama was tram number **28**.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-004",
+        "missing key fact: tram 28"
+      ]
+    },
+    {
+      "id": "case-009",
+      "answer": "Hardwood tails should use a slope of **1:8**.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-006"
+      ]
+    },
+    {
+      "id": "case-010",
+      "answer": "The video notes that waste should be chopped with a **6 mm chisel**.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-006"
+      ]
+    },
+    {
+      "id": "case-011",
+      "answer": "Based on your Roth IRA notes (note-007), the yearly contribution cap is **$6,200** under current rules, with a catch-up amount for people 50 and over. You also have a broker's support line at 555-0142 for transfer questions, and income phase-out starts at a modified AGI listed in the summary.\n\nNote: The \"Envelope budgeting method\" note (note-016) is unrelated to this question.",
+      "sources": [
+        "note-007",
+        "note-016"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 6200"
+      ]
+    },
+    {
+      "id": "case-013",
+      "answer": "The emergency fund video recommends saving **four months** of essential expenses first. It notes that the target is four months of essential expenses, with the fund held in a high-yield savings account at 4.1%.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-008"
+      ]
+    },
+    {
+      "id": "case-019",
+      "answer": "The finishing stone in the gyuto sharpening video is **6000 grit**. The video notes that you should finish on the 6000 grit stone with light strokes.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-012"
+      ]
+    },
+    {
+      "id": "case-025",
+      "answer": "The note about hand plane tuning states that the sole should be flattened on **220 grit paper** over glass.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-015"
+      ]
+    },
+    {
+      "id": "case-026",
+      "answer": "The hand plane tuning checklist suggests setting the blade projection to **about 0.05 mm**.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-015"
+      ]
+    },
+    {
+      "id": "case-028",
+      "answer": "The indoor composting video recommends **red wigglers** (also referred to as red wigglers worm). The video summary notes it covers bedding, feeding, and harvesting castings, and the transcript specifies feeding red wigglers with vegetable scraps.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-017"
+      ]
+    },
+    {
+      "id": "case-033",
+      "answer": "The zone 2 video gives a range of **120 to 140 beats per minute** for a 40-year-old. This is based on zone 2 being roughly 60–70% of max heart rate.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-021"
+      ]
+    },
+    {
+      "id": "case-035",
+      "answer": "The beef chuck braise calls for an oven temperature of **150°C** (302°F) for three hours with the lid on.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-022",
+        "missing key fact: 150 Celsius"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "model": "google/gemma-4-12b-qat",
+  "commit": "1a4a7d5",
+  "dirty": false,
+  "timestamp": "2026-12-02T08:44:20.823671+00:00",
+  "total": 35,
+  "passed": 34,
+  "pass_rate": 0.9714285714285714,
+  "threshold": 0.8,
+  "failing_case_ids": [
+    "case-011"
+  ],
+  "failures": [
+    {
+      "id": "case-011",
+      "answer": "The yearly contribution cap for your Roth IRA is 6,200 dollars under the current rules, with a catch-up amount available for people aged 50 and over [note-007].",
+      "sources": [
+        "note-007"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 6200"
+      ]
+    }
+  ]
+}

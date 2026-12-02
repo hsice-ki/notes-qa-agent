@@ -1,0 +1,132 @@
+{
+  "model": "minicpm5-2b",
+  "commit": "1a4a7d5",
+  "dirty": false,
+  "timestamp": "2026-12-02T08:48:56.425500+00:00",
+  "total": 35,
+  "passed": 24,
+  "pass_rate": 0.6857142857142857,
+  "threshold": 0.8,
+  "failing_case_ids": [
+    "case-002",
+    "case-007",
+    "case-011",
+    "case-012",
+    "case-013",
+    "case-014",
+    "case-019",
+    "case-027",
+    "case-028",
+    "case-034",
+    "case-035"
+  ],
+  "failures": [
+    {
+      "id": "case-002",
+      "answer": "The cluster upgrade ended on **Proxmox 8.2.4**.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-002"
+      ]
+    },
+    {
+      "id": "case-007",
+      "answer": "The Lisbon vlog ride up through Alfama was tram **28** [note-004].",
+      "sources": [
+        "note-004"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: tram 28"
+      ]
+    },
+    {
+      "id": "case-011",
+      "answer": "The yearly contribution cap in your Roth IRA notes is **$6,200** under current rules, with a catch-up amount available for people 50 and over [note-007].",
+      "sources": [
+        "note-007"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 6200"
+      ]
+    },
+    {
+      "id": "case-012",
+      "answer": "The notes mention a catch-up amount for people 50 and over, but the specific dollar amount of the extra allowance isn't detailed in what I can access. The note references an annual review context with a $6,200 contribution cap and a catch-up for those 50+, but doesn't specify the exact additional amount. Would you like me to search for more details?",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-007"
+      ]
+    },
+    {
+      "id": "case-013",
+      "answer": "The emergency fund video recommends saving **four months** of essential expenses first.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-008"
+      ]
+    },
+    {
+      "id": "case-014",
+      "answer": "The speaker's emergency fund account pays an interest rate of **4.1%**, as noted in the transcript from the \"Emergency fund video summary\" note [note-008].",
+      "sources": [
+        "note-008"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 4.1 percent"
+      ]
+    },
+    {
+      "id": "case-019",
+      "answer": "The finishing stone in the gyuto sharpening video is the **6000 grit** whetstone, used for final finishing strokes after working the more coarse 1000 grit stone.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-012"
+      ]
+    },
+    {
+      "id": "case-027",
+      "answer": "The envelope budget puts a **30% fun cap** on spending in the \"fun\" category — you only get to spend up to 30% of your take-home pay per paycheck before that envelope is exhausted. [note-016]",
+      "sources": [
+        "note-016"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 30 percent"
+      ]
+    },
+    {
+      "id": "case-028",
+      "answer": "The indoor composting video recommends **red wigglers** as the worm species to use in an indoor worm bin. The transcript states: \"Feed red wigglers one cup of vegetable scraps every three days.\"",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-017"
+      ]
+    },
+    {
+      "id": "case-034",
+      "answer": "According to the video, each Zone 2 session should last **45 minutes**. The transcript notes that Zone 2 is roughly 60–70% of max heart rate and recommends aiming for three sessions of that duration.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-021"
+      ]
+    },
+    {
+      "id": "case-035",
+      "answer": "The beef chuck braise call for **150°C** (about 302°F) as the oven temperature. The transcript notes: \"Braise at 150 Celsius for three hours with the lid on.\"",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-022"
+      ]
+    }
+  ]
+}

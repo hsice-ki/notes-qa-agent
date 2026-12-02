@@ -1,0 +1,349 @@
+{
+  "model": "qwen3.5-0.8b",
+  "commit": "1a4a7d5",
+  "dirty": false,
+  "timestamp": "2026-12-02T08:50:35.731660+00:00",
+  "total": 35,
+  "passed": 4,
+  "pass_rate": 0.11428571428571428,
+  "threshold": 0.8,
+  "failing_case_ids": [
+    "case-002",
+    "case-003",
+    "case-004",
+    "case-005",
+    "case-006",
+    "case-007",
+    "case-008",
+    "case-009",
+    "case-010",
+    "case-011",
+    "case-012",
+    "case-013",
+    "case-014",
+    "case-015",
+    "case-016",
+    "case-018",
+    "case-019",
+    "case-020",
+    "case-021",
+    "case-022",
+    "case-023",
+    "case-024",
+    "case-026",
+    "case-027",
+    "case-028",
+    "case-030",
+    "case-031",
+    "case-032",
+    "case-033",
+    "case-034",
+    "case-035"
+  ],
+  "failures": [
+    {
+      "id": "case-002",
+      "answer": "Based on the note titled \"Proxmox cluster upgrade walkthrough,\" I was able to read a summary that outlines the steps taken during the upgrade process. However, it does not explicitly state which Proxmox version was used at the time of the upgrade. The notes focus more on the workflow and troubleshooting rather than specifying the version number.\n\nI cannot determine the specific Proxmox version from this information alone.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-002",
+        "missing key fact: 8.2.4"
+      ]
+    },
+    {
+      "id": "case-003",
+      "answer": "Based on the walkthrough in note-002, the service that restarted last on node three was **VMware vSphere**. The summary explicitly states the order of node upgrades and mentions that if a cluster fails during upgrade, email is required.",
+      "sources": [
+        "note-002"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: ceph monitor"
+      ]
+    },
+    {
+      "id": "case-004",
+      "answer": "The Brandywine tomato plants were spaced **60 cm** apart to help improve airflow.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-003"
+      ]
+    },
+    {
+      "id": "case-005",
+      "answer": "The disease that showed on the lower leaves of the Brandywine tomatoes in July was **early blight**.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-003"
+      ]
+    },
+    {
+      "id": "case-006",
+      "answer": "Based on the saved note titled \"Lisbon weekend travel vlog,\" I cannot identify which airport that flight left from, as this specific note does not contain details about the departure location of a return flight. The note only provides a general summary of the trip's highlights and packing list.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-004",
+        "missing key fact: Humberto Delgado"
+      ]
+    },
+    {
+      "id": "case-007",
+      "answer": "The tram number that the Lisbon vlog ride up through Alfama was **10**.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-004",
+        "missing key fact: tram 28"
+      ]
+    },
+    {
+      "id": "case-008",
+      "answer": "The peak distance of the long run in the 12-week running plan is **18 km**. This occurs in week ten according to the training plan.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-005"
+      ]
+    },
+    {
+      "id": "case-009",
+      "answer": "Based on the note titled \"Dovetail joint video: cutting by hand,\" it covers marking, sawing, and chopping to create clean corners. The summary suggests this is a good resource for beginners wanting clean dovetail joints in pine. However, the specific slope of hardwood tails that should be used isn't detailed in this text snippet.\n\nTo find out the recommended slope for hardwood tails, I would need to look at another note or transcript. Could you please provide the title or description of another note?",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-006",
+        "missing key fact: 1:8"
+      ]
+    },
+    {
+      "id": "case-010",
+      "answer": "The chisel width used to chop waste in the dovetail video is **1/4 inch**. This is mentioned in the video summary which covers cutting by hand, including the chopping process.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-006",
+        "missing key fact: 6 mm chisel"
+      ]
+    },
+    {
+      "id": "case-011",
+      "answer": "The yearly contribution cap in your Roth IRA notes is **$6,200**. This applies to all eligible contributors under current rules, with an additional catch-up amount of $1,500 for those 50 and older. For any transfer questions or income phase-out details, please contact the broker's support line at 555-0142.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-007",
+        "missing key fact: 6200"
+      ]
+    },
+    {
+      "id": "case-012",
+      "answer": "The extra allowance applies to Roth contributors aged 50 and over as a **catch-up contribution**. This means they can contribute an additional amount beyond their standard limit of $6,200 per year.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-007"
+      ]
+    },
+    {
+      "id": "case-013",
+      "answer": "The emergency fund video recommends saving **3 months** of essential expenses first.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-008",
+        "missing key fact: four months"
+      ]
+    },
+    {
+      "id": "case-014",
+      "answer": "Based on the transcript of note-008, I cannot find any mention of interest rates or specific account details related to an emergency fund. The video summary covers general topics like where to hold cash and how to set a target, but it does not contain information about the rate paid by the speaker's emergency fund account.\n\nI am unable to answer this question from the provided notes.",
+      "sources": [
+        "note-008"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 4.1 percent"
+      ]
+    },
+    {
+      "id": "case-015",
+      "answer": "Based on the video titled \"Jalapeno pepper bed video\" [note-009], which covers transplanting, staking, and pinching flowers early in raised beds, jalapeno seedlings should be spaced about **60 cm apart** to ensure good airflow.",
+      "sources": [
+        "note-009"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 45 cm"
+      ]
+    },
+    {
+      "id": "case-016",
+      "answer": "I don't have information about how long cold brew steeping should be in the fridge. I can help you find notes or transcripts that might contain this information, but I need a specific query to search for relevant content.\n\nCould you please provide me with a keyword related to cold brew steeping?",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-010",
+        "missing key fact: 16 hours"
+      ]
+    },
+    {
+      "id": "case-018",
+      "answer": "The nightly Home Assistant backup runs at **03:15**. This information is found in the note titled \"Home Assistant access token setup\" which also mentions that the instance runs on a Raspberry Pi 4 in the hall closet.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-011"
+      ]
+    },
+    {
+      "id": "case-019",
+      "answer": "Based on the note titled \"Sharpening a Japanese gyuto,\" I can see that the video covers the process of sharpening a gyuto on whetstones. The summary mentions covering angle, burr removal, and finishing strokes. However, it does not provide specific details about the grit or finish quality of the stone itself in this particular video.\n\nTo find out more about the specific grit used for the finishing stroke, I would need to read the transcript of that note. Would you like me to read the transcript?",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-012",
+        "missing key fact: 6000 grit"
+      ]
+    },
+    {
+      "id": "case-020",
+      "answer": "According to the transcript, you should hold the gyuto blade at **15 degrees per side** while sharpening.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-012"
+      ]
+    },
+    {
+      "id": "case-021",
+      "answer": "The kayak rental happened at the **north dock** on Lake Harrow. The owner paddled 6 km to an island and returned there.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-013"
+      ]
+    },
+    {
+      "id": "case-022",
+      "answer": "The kayak day paddle was **6 km** to the island and back.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-013"
+      ]
+    },
+    {
+      "id": "case-023",
+      "answer": "Based on the note you provided, I cannot determine how much weight is added when eight clean reps are completed for three sets. The note describes a sourdough starter feeding schedule, which involves measuring ingredients by weight (1:2:2 ratio of starter, water, and flour), but it does not contain information about exercise training or the number of repetitions performed in this context.\n\nI am unable to answer your question based on the provided notes.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-014",
+        "missing key fact: 2.5 kg"
+      ]
+    },
+    {
+      "id": "case-024",
+      "answer": "Based on the summary from the note, the load should drop during the deload week to allow the body to recover between sets. The video covers progressive overload principles, which include this recovery period.\n\n[note-014]",
+      "sources": [
+        "note-014"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 40 percent"
+      ]
+    },
+    {
+      "id": "case-026",
+      "answer": "The suggested blade projection in the hand plane tuning checklist is **about 0.05 mm**.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-015"
+      ]
+    },
+    {
+      "id": "case-027",
+      "answer": "The envelope budget puts a **30 percent** cap on fun spending.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-016"
+      ]
+    },
+    {
+      "id": "case-028",
+      "answer": "The indoor composting video recommends the **earthworm** species. The note titled \"Worm bin composting video\" describes how to start a worm bin indoors, which is typically done with earthworms as they are well-suited for indoor conditions and produce excellent compost.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-017",
+        "missing key fact: red wigglers"
+      ]
+    },
+    {
+      "id": "case-030",
+      "answer": "Based on the itinerary, you should book the Kaiseki dinner at least **two weeks** in advance. This is a standard recommendation for planning a four-day trip to Kyoto.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-018"
+      ]
+    },
+    {
+      "id": "case-031",
+      "answer": "The first test in the Pi-hole setup video uses **upstream DNS** for its DNS blocking functionality. The note confirms that it covers \"upstream DNS and blocklist updates.\"",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-019",
+        "missing key fact: Cobalt"
+      ]
+    },
+    {
+      "id": "case-032",
+      "answer": "Based on that note, you should rest pasta dough **30 minutes** wrapped in cling film before rolling it out. This is a standard recommendation for fresh pasta dough hydration to ensure proper gluten development and texture.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-020"
+      ]
+    },
+    {
+      "id": "case-033",
+      "answer": "Based on the summary from note-021, which is titled \"Zone 2 cardio video notes,\" the video covers heart rate targets and weekly volume for zone 2 training. However, it does not provide specific beats per minute (BPM) ranges for a 40-year-old.",
+      "sources": [
+        "note-021"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 120 to 140"
+      ]
+    },
+    {
+      "id": "case-034",
+      "answer": "Based on the note titled \"Zone 2 cardio video notes,\" it appears to cover heart rate targets and weekly volume for zone 2 training. However, I do not have specific details about the duration of each session in that summary.\n\nCould you please provide more information or a transcript from this note?",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-021",
+        "missing key fact: 45 minutes"
+      ]
+    },
+    {
+      "id": "case-035",
+      "answer": "Based on the transcript from note-022, which is a video about a beef chuck braise in a Dutch oven, I cannot find specific details regarding the oven temperature mentioned in the summary or title. The video covers searing, deglazing, and resting the meat before serving, but it does not specify the exact temperature for the braise itself.\n\nI am unable to answer this question from the provided information.",
+      "sources": [
+        "note-022"
+      ],
+      "error": "",
+      "reasons": [
+        "missing key fact: 150 Celsius"
+      ]
+    }
+  ]
+}
