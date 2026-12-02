@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 340">
+  <rect width="560" height="340" rx="20" fill="#efe7d4"/>
+  <circle cx="452" cy="104" r="78" fill="#f3e0b2"/>
+  <circle cx="452" cy="104" r="44" fill="#e9c77e" opacity="0.55"/>
+  <ellipse cx="290" cy="300" rx="206" ry="13" fill="#201c16" opacity="0.12"/>
+  <g transform="translate(330 44) rotate(8)">
+    <rect width="150" height="104" rx="9" fill="#fdfaf3" stroke="#201c16" stroke-width="2.5"/>
+    <rect x="16" y="16" width="52" height="34" rx="6" fill="#2e5e50"/>
+    <path d="M36 25l14 8-14 8z" fill="#fdfaf3"/>
+    <path d="M16 68h118M16 82h84" stroke="#b3a78f" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(74 30) rotate(-6)">
+    <rect width="136" height="92" rx="9" fill="#fdfaf3" stroke="#201c16" stroke-width="2.5"/>
+    <rect x="16" y="16" width="30" height="30" rx="8" fill="none" stroke="#201c16" stroke-width="2.5"/>
+    <circle cx="31" cy="31" r="7" fill="none" stroke="#201c16" stroke-width="2.5"/>
+    <path d="M56 26h62M56 42h46" stroke="#b3a78f" stroke-width="5" stroke-linecap="round"/>
+    <path d="M16 66h104M16 80h70" stroke="#b3a78f" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <path d="M286 262V156c-40-18-94-22-150-10v116c56-12 110-8 150 12z" fill="#e6dcc5" transform="translate(0 8)"/>
+  <path d="M286 254V148c-40-18-94-22-150-10v116c56-12 110-8 150 12z" fill="#fdfaf3" stroke="#201c16" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M294 254V148c40-18 94-22 150-10v116c-56-12-110-8-150 12z" fill="#fdfaf3" stroke="#201c16" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M290 146v108" stroke="#201c16" stroke-width="3"/>
+  <path d="M120 180h110M120 198h110M120 216h82" stroke="#c9bea5" stroke-width="5" stroke-linecap="round"/>
+  <path d="M324 180h110M324 198h110M324 216h74" stroke="#c9bea5" stroke-width="5" stroke-linecap="round"/>
+  <path d="M312 146v70l-10-8-10 8v-70z" fill="#2e5e50"/>
+  <g transform="translate(40 136)">
+    <path d="M0 14c0-8 6-14 14-14h120c8 0 14 6 14 14v44c0 8-6 14-14 14h-74l-26 20v-20H14c-8 0-14-6-14-14z" fill="#fdfaf3" stroke="#201c16" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M20 30h96M20 46h70" stroke="#b3a78f" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="112" cy="46" r="0" fill="#d9a441"/>
+  </g>
+  <rect x="46" y="112" width="30" height="10" rx="5" fill="#d9a441"/>
+</svg>

@@ -16,6 +16,7 @@ class Settings:
     fixtures: Path
     whisper_model: str = "large-v3-turbo"
     whisper_dir: Path = ROOT / "data" / "models"
+    web_host: str = "127.0.0.1"
 
     @property
     def notes_path(self) -> Path:
@@ -44,4 +45,5 @@ def load_settings() -> Settings:
         fixtures=Path(os.getenv("FIXTURES_PATH", ROOT / "fixtures" / "notes.json")),
         whisper_model=os.getenv("WHISPER_MODEL", "large-v3-turbo"),
         whisper_dir=Path(os.getenv("WHISPER_DIR", data_dir / "models")),
+        web_host=os.getenv("WEB_HOST", "127.0.0.1"),
     )
