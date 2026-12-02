@@ -1,0 +1,130 @@
+# Notes Q&A Agent
+
+A command-line agent that answers questions from your saved notes and video transcripts, and cites the note each answer came from. It runs a local model through LM Studio. The only write it can make is changing a note's tags, and only after you type `yes`.
+
+Status: v1. Notes come from a local fixture file (`fixtures/notes.json`), not from Notion yet. All fixture content is invented.
+
+## How to run
+
+```
+docker compose run --rm agent ask "What ratio should I feed my sourdough starter by weight?"
+```
+
+LM Studio must be running on the host first (see Setup).
+
+## Setup
+
+1. Install Docker Desktop (Windows or Mac) or Docker Engine (Linux).
+2. Install LM Studio, download a model that supports tool calling, and start its local server on port 1234.
+   - If the container cannot reach LM Studio, turn on LM Studio's "serve on local network" option and restart the server. The container reaches the host as `host.docker.internal`.
+3. Build the image:
+   ```
+   docker compose build
+   ```
+4. Optional: copy `.env.example` to `.env` and change a setting. Leave it out to use the defaults.
+5. Ask a question:
+   ```
+   docker compose run --rm agent ask "your question"
+   ```
+
+To run without Docker, install uv and run `uv sync`, then `uv run python -m agent ask "your question"`. In that case LM Studio is reached at `http://localhost:1234/v1` by default.
+
+## Settings
+
+Settings come from environment variables. In Docker, `docker-compose.yml` passes them to the container. A value you set in your shell or in `.env` replaces the default.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `MODEL_NAME` | `google/gemma-4-12b-qat` | Model name as LM Studio lists it. Must support tool calling. |
+| `LMSTUDIO_BASE_URL` | `http://host.docker.internal:1234/v1` in Docker, `http://localhost:1234/v1` outside Docker | LM Studio address. Inside a container, `localhost` means the container, so do not use it there. |
+| `DATA_DIR` | `/app/data` in Docker, `./data` outside Docker | Where the working notes, audit log and checkpoints are written. |
+| `FIXTURES_PATH` | `/app/fixtures/notes.json` in Docker, `./fixtures/notes.json` outside Docker | Source notes file. Copied to `DATA_DIR` on first run. |
+
+## Approval and resume
+
+Only `update_note_tags` writes, and it always stops first. The agent prints the proposed change and asks:
+
+```
+Proposed change:
+  note:     note-001
+  tags now: cooking, bread
+  tags new: cooking, bread, starter
+Approve? [yes/no]
+```
+
+- `yes` applies the change.
+- `no` writes nothing and tells the model the change was rejected.
+- Closing the prompt (Ctrl+C or end of input) writes nothing and prints a thread ID.
+
+The first line of every run prints `Thread: <id>`. To answer a paused approval later, including after a restart:
+
+```
+docker compose run --rm agent resume <thread_id>
+```
+
+The paused state is saved in the SQLite checkpoint file in the data volume, so it survives the container being removed.
+
+## Audit log
+
+Every request, tool call with its arguments, redacted tool result, approval request, approval decision and final answer is appended to `audit.jsonl` in the data directory. Each line is one JSON object with a timestamp and a `thread_id`.
+
+In Docker the data directory is the named volume `agent-data`. Compose names it `<folder>_agent-data`; for this folder that is `brainagent_agent-data`. To read the log:
+
+```
+docker compose run --rm --entrypoint cat agent /app/data/audit.jsonl
+```
+
+On Git Bash, put `MSYS_NO_PATHCONV=1` in front of that command, or Git Bash rewrites `/app/data` into a Windows path. To find the volume name on your machine, run `docker volume ls`.
+
+Other files in the volume:
+
+- `notes.json`: the working copy of the notes. Tag changes go here, never into `fixtures/`.
+- `checkpoints.sqlite`: LangGraph checkpoints, used by `resume`.
+
+## Tests
+
+```
+uv sync
+uv run pytest -q
+```
+
+Tests use a fake model. They check redaction, the approval gate, the audit log and the note tools.
+
+## Model tool-calling check
+
+Before you trust a model, check that it can make a tool call:
+
+```
+uv run python evals/check_models.py
+uv run python evals/check_models.py google/gemma-4-12b-qat qwen3.5-0.8b
+```
+
+With no names, it checks the four models listed in the script. It prints each reply and writes `evals/results/tool-calling.json`. This script reads `LMSTUDIO_BASE_URL` and defaults to `http://localhost:1234/v1`, so run it on the host, not in the container.
+
+## Evals
+
+Eval cases are in `evals/cases.jsonl`. Each case has a question, the note ID the answer must cite, and short facts the answer must contain. A case passes when the right note is cited, that note was read in the run, and every fact appears in the answer (case-insensitive). The pass threshold is 80%.
+
+```
+uv run python evals/run_evals.py                  # real model from MODEL_NAME, via LMSTUDIO_BASE_URL
+uv run python evals/run_evals.py --model A B      # compare several models
+uv run python evals/run_evals.py --fake           # scorer check with a fake model, no LM Studio
+```
+
+Real results are saved per model and per commit in `evals/results/`. Commit them when you run real evals.
+
+CI runs `--fake` only. A green CI run checks that the tests and the scorer work. It does not show that a model reaches 80%. Read `evals/results/` for that.
+
+## Release checklist
+
+- [ ] Tests pass: `uv run pytest -q`.
+- [ ] Real evals run and their results are committed in `evals/results/`.
+- [ ] Check security advisories for LangGraph and LangChain before each release. This project pins `langgraph` and `langgraph-checkpoint-sqlite` directly. Check LangChain too if it appears in `uv.lock`.
+- [ ] `docker compose build` succeeds and `docker compose run --rm agent --help` prints usage.
+
+## Limits
+
+- Notes come from `fixtures/notes.json` only. There is no Notion connection in v1.
+- The checkpoint file stores the question exactly as typed. Redaction runs after the question is first saved, so the raw question is in `checkpoints.sqlite`. The audit log and the model only see the redacted version. Treat the data volume as sensitive.
+- Redaction covers emails, phone numbers and API-key patterns. It does not cover every kind of personal data.
+- The model must support tool calling. A model that does not will stop the run with a logged error.
