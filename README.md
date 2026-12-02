@@ -2,7 +2,7 @@
 
 An agent that answers questions from your saved notes and video transcripts, and cites the note each answer came from. It runs a local model through LM Studio. It has a web UI on your own PC and a command line. The only write it can make is changing a note's tags, and only after you approve it.
 
-Status: v1. Notes come from a local fixture file (`fixtures/notes.json`), not from Notion yet. All fixture content is invented.
+Status: v1 with ingest and the web UI. Notes come from a local file (`fixtures/notes.json` at first, then `DATA_DIR/notes.json`), and `sync-notion` can read them from a Notion inbox. All fixture content is invented.
 
 ## How to run
 
@@ -76,6 +76,52 @@ Settings come from environment variables. In Docker, `docker-compose.yml` passes
 | `WHISPER_MODEL` | `large-v3-turbo` | Whisper model that `ingest` uses. |
 | `WHISPER_DIR` | `DATA_DIR/models` (`/app/data/models` in Docker) | Where the Whisper model is stored. |
 | `WEB_HOST` | `127.0.0.1` | Address the web UI listens on. Compose sets `0.0.0.0` inside the container only; the host port stays on `127.0.0.1`. |
+| `TRANSCRIPT_MAX_CHARS` | `24000` | Longest transcript text returned to the model. Longer transcripts are cut to the most relevant passages. Must be at least 1500. |
+| `EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Embedding model in LM Studio that ranks transcript passages. Must be loaded in LM Studio; without it, keyword scoring is used. |
+| `NOTION_TOKEN` | empty | Notion integration secret for `sync-notion`. Read only; set it in `.env` and never commit it. |
+| `NOTION_DATABASE_ID` | empty | ID of the Notion inbox database for `sync-notion`. Set it in `.env`. |
+
+The two Notion settings are passed to the `agent` service only, not to `web`.
+
+## Sync the Notion inbox
+
+`sync-notion` reads your Notion inbox database and saves each page as a note. It is read only: it never writes to Notion.
+
+1. Create an internal integration at https://www.notion.so/profile/integrations with only the "Read content" capability, and copy its secret.
+2. Open the inbox database, choose "..." > Connections, and add the integration.
+3. In `.env`, set `NOTION_TOKEN` to the secret and `NOTION_DATABASE_ID` to the 32-character ID in the database link (see `.env.example`).
+4. Run it:
+
+```
+uv run --env-file .env python -m agent sync-notion
+```
+
+or in Docker:
+
+```
+docker compose run --rm agent sync-notion
+```
+
+What it does:
+
+- Each page becomes one note. The title comes from the title property. Tags come from a multi-select property named `Tags`, plus `notion`.
+- Text comes from paragraph, heading, list, to-do, quote, code and callout blocks. Blocks after a heading named "Transcript" form the transcript, up to the next heading of the same or a higher level. So do the children of a toggle named "Transcript".
+- The first line of each note is `Source: <page URL>`. Running the sync again replaces that note, so nothing is duplicated. Tags you changed locally are kept.
+- A page with no link is skipped and counted in the output.
+- It reads up to 4 levels of nested blocks, and retries an HTTP 429 up to 3 times, waiting as long as `Retry-After` says (at most 60 seconds).
+- Only two Notion requests are made: a database query and a block children read.
+- The token and the database ID are never printed, logged or saved. If either is missing, the command prints which variable is missing and exits with 1.
+- **The layout of the real inbox is not known yet.** The mapping above follows the Notion API documentation and is tested against fake pages only. Run it on the real inbox, then check the first few notes before you rely on the result.
+
+## Long transcripts
+
+A transcript longer than `TRANSCRIPT_MAX_CHARS` is not sent whole. The model's `get_transcript` call returns only the passages most relevant to the question, in their original order, each labelled `[passage i of N]`, with a first line that says they are excerpts.
+
+- The whole transcript is redacted before it is cut into passages of about 1200 characters, so a secret cannot be split across two passages and get through.
+- Passages are scored with embeddings from `EMBEDDING_MODEL` (LM Studio's OpenAI-compatible `embeddings` endpoint), combined with keyword overlap. nomic-embed models get their `search_document:` and `search_query:` prefixes.
+- If the embedding call fails, or the client has no embeddings, the passages are scored by keywords only, and an `error` line is written to the audit log. The run does not fail.
+- Transcripts within the limit are returned unchanged.
+- `get_note` ends with a line saying the note has a transcript, so the model reads it before it says the notes lack an answer.
 
 ## Web UI
 
@@ -134,6 +180,8 @@ uv sync
 uv run pytest -q
 ```
 
+The tests use a fake model, fake embeddings and fake Notion pages. They never call LM Studio or the Notion API.
+
 Tests use a fake model. They check redaction, the approval gate, the audit log, the note tools, and the web server (security checks, approvals, pending after restart, ingest jobs). The web tests start the server on a random port with temporary data.
 
 ## Model tool-calling check
@@ -171,7 +219,8 @@ CI runs `--fake` only. A green CI run checks that the tests and the scorer work.
 
 ## Limits
 
-- Notes come from `fixtures/notes.json` only. There is no Notion connection in v1.
+- Notion is read only, and its inbox layout is not confirmed yet (see Sync the Notion inbox).
+- Notes are not created from Notion pages on their own; `sync-notion` must be run by hand.
 - The checkpoint file stores the question exactly as typed. Redaction runs after the question is first saved, so the raw question is in `checkpoints.sqlite`. The audit log and the model only see the redacted version. Treat the data volume as sensitive.
 - Redaction covers emails, phone numbers and API-key patterns. It does not cover every kind of personal data.
 - The model must support tool calling. A model that does not will stop the run with a logged error.

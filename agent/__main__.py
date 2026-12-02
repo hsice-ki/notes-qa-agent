@@ -1,4 +1,4 @@
-"""Command line: python -m agent ask "question" | resume <thread_id> | ingest <url> [<url> ...] | web [--port N]"""
+"""Command line: python -m agent ask "question" | resume <thread_id> | ingest <url> [<url> ...] | web [--port N] | sync-notion"""
 
 import argparse
 import sqlite3
@@ -136,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     add.add_argument("urls", nargs="+", metavar="url")
     web = sub.add_parser("web", help="serve the web UI on localhost")
     web.add_argument("--port", type=int, default=8000)
+    sub.add_parser("sync-notion", help="read the Notion inbox into notes (read only)")
     args = parser.parse_args(argv)
 
     settings = load_settings()
@@ -146,6 +147,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_ingest(settings, args.urls)
         if args.command == "web":
             return cmd_web(settings, args.port)
+        if args.command == "sync-notion":
+            from agent.notion import cmd_sync_notion  # imported here to keep startup light
+
+            return cmd_sync_notion(settings)
         return cmd_resume(settings, args.thread_id)
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)

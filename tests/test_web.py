@@ -377,3 +377,10 @@ def test_unknown_api_path_is_404_json(started):
     _, port = started()
     status, body, _ = request(port, "GET", "/api/nope")
     assert status == 404 and body == {"error": "not found"}
+
+
+def test_preview_skips_import_header_lines():
+    from agent.web import _preview
+
+    lines = ["Source: https://youtu.be/x", "Uploader: Someone", "", "Real text"]
+    assert _preview(chr(10).join(lines)) == "Real text"

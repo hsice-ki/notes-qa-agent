@@ -17,6 +17,8 @@ class Settings:
     whisper_model: str = "large-v3-turbo"
     whisper_dir: Path = ROOT / "data" / "models"
     web_host: str = "127.0.0.1"
+    transcript_max_chars: int = 24000
+    embedding_model: str = "text-embedding-nomic-embed-text-v1.5"
 
     @property
     def notes_path(self) -> Path:
@@ -36,6 +38,20 @@ class Settings:
         return self.data_dir / "checkpoints.sqlite"
 
 
+MIN_TRANSCRIPT_MAX_CHARS = 1500  # room for one 1200-character passage plus its label and header
+
+
+def _transcript_max_chars() -> int:
+    raw = os.getenv("TRANSCRIPT_MAX_CHARS", "24000").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError("TRANSCRIPT_MAX_CHARS must be a whole number") from None
+    if value < MIN_TRANSCRIPT_MAX_CHARS:
+        raise ValueError(f"TRANSCRIPT_MAX_CHARS must be at least {MIN_TRANSCRIPT_MAX_CHARS}")
+    return value
+
+
 def load_settings() -> Settings:
     data_dir = Path(os.getenv("DATA_DIR", ROOT / "data"))
     return Settings(
@@ -46,4 +62,6 @@ def load_settings() -> Settings:
         whisper_model=os.getenv("WHISPER_MODEL", "large-v3-turbo"),
         whisper_dir=Path(os.getenv("WHISPER_DIR", data_dir / "models")),
         web_host=os.getenv("WEB_HOST", "127.0.0.1"),
+        transcript_max_chars=_transcript_max_chars(),
+        embedding_model=os.getenv("EMBEDDING_MODEL") or "text-embedding-nomic-embed-text-v1.5",
     )

@@ -7,7 +7,7 @@ from typing import Any
 
 from langgraph.types import interrupt
 
-from agent import audit, tools
+from agent import audit, retrieval, tools
 from agent.config import Settings
 from agent.redact import redact
 
@@ -19,7 +19,10 @@ SYSTEM_PROMPT = (
     "You answer questions about the owner's saved notes and transcripts. "
     "Use search_notes to find candidate notes, then get_note or get_transcript to read them. "
     "Answer only from what you read. Cite each note you use by its ID in square brackets, "
-    "like [note-001]. Use update_note_tags only when the owner asks to change tags."
+    "like [note-001]. Use update_note_tags only when the owner asks to change tags. "
+    "If a note has a transcript, call get_transcript and read it before you say the notes "
+    "do not contain the answer. A long transcript returns only the passages relevant to the "
+    "question, and it says so."
 )
 
 # Expected arguments per tool: exact key set and Python type for each key.
@@ -216,12 +219,16 @@ def agent(state: dict, ctx: Ctx) -> dict:
     }
 
 
-def _read_tool(name: str, args: dict, path: Path) -> str:
+def _read_tool(name: str, args: dict, ctx: Ctx, question: str) -> str:
+    path = ctx.settings.notes_path
     if name == "search_notes":
         return json.dumps(tools.search_notes(path, args["query"]), ensure_ascii=False)
     if name == "get_note":
         return tools.get_note(path, args["note_id"])
-    return tools.get_transcript(path, args["note_id"])
+    transcript = tools.get_transcript(path, args["note_id"])
+    return retrieval.select_passages(
+        transcript, question, max_chars=ctx.settings.transcript_max_chars,
+        client=ctx.client, model=ctx.settings.embedding_model, log=ctx.log)
 
 
 def run_read_tool(state: dict, ctx: Ctx) -> dict:
@@ -230,7 +237,7 @@ def run_read_tool(state: dict, ctx: Ctx) -> dict:
     ctx.log("tool_call", name=name, arguments=args)
     fetched = list(state["fetched"])
     try:
-        content = _read_tool(name, args, ctx.settings.notes_path)
+        content = _read_tool(name, args, ctx, state["question"])
         if name in ("get_note", "get_transcript") and args["note_id"] not in fetched:
             fetched.append(args["note_id"])
     except ValueError as exc:
