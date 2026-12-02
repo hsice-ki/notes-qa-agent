@@ -14,6 +14,8 @@ class Settings:
     base_url: str
     data_dir: Path
     fixtures: Path
+    whisper_model: str = "large-v3-turbo"
+    whisper_dir: Path = ROOT / "data" / "models"
 
     @property
     def notes_path(self) -> Path:
@@ -34,9 +36,12 @@ class Settings:
 
 
 def load_settings() -> Settings:
+    data_dir = Path(os.getenv("DATA_DIR", ROOT / "data"))
     return Settings(
         model=os.getenv("MODEL_NAME", "google/gemma-4-12b-qat"),
         base_url=os.getenv("LMSTUDIO_BASE_URL", "http://localhost:1234/v1"),
-        data_dir=Path(os.getenv("DATA_DIR", ROOT / "data")),
+        data_dir=data_dir,
         fixtures=Path(os.getenv("FIXTURES_PATH", ROOT / "fixtures" / "notes.json")),
+        whisper_model=os.getenv("WHISPER_MODEL", "large-v3-turbo"),
+        whisper_dir=Path(os.getenv("WHISPER_DIR", data_dir / "models")),
     )

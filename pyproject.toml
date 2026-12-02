@@ -3,9 +3,11 @@ name = "notes-qa-agent"
 version = "0.1.0"
 requires-python = "==3.11.*"
 dependencies = [
+    "faster-whisper==1.2.1",
     "langgraph==1.2.25",
     "langgraph-checkpoint-sqlite==3.1.3",
     "openai==3.62.2",
+    "yt-dlp==2026.11.23",
 ]
 
 [tool.pytest.ini_options]
