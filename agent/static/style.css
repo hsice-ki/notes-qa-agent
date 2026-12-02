@@ -1612,3 +1612,5 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+.tag-add + .actions { margin-top: 1rem; }
