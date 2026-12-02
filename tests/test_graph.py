@@ -7,7 +7,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from agent.config import Settings
-from agent.graph import build_graph
+from agent.graph import build_graph, start_input
 
 NOTES = [
     {"id": "note-001", "title": "Sourdough starter", "tags": ["cooking"],
@@ -255,3 +255,13 @@ def test_other_resume_value_interrupts_again_until_yes(settings):
     conn.close()
     assert tags_of(settings, "note-001") == ["bread"]
     assert result["answer"] == "Tags updated."
+
+
+def test_raw_question_is_never_written_to_the_checkpoint(settings):
+    conn, saver = open_saver(settings)
+    graph = build_graph(settings, FakeClient([reply(content="ok")]), saver)
+    graph.invoke(start_input("mail someone@example.com"), {"configurable": {"thread_id": "t1"}})
+    conn.close()
+    files = settings.checkpoint_path.parent.glob("checkpoints.sqlite*")
+    saved = b"".join(path.read_bytes() for path in files)
+    assert b"[EMAIL]" in saved and b"someone@example.com" not in saved

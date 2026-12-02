@@ -7,6 +7,7 @@ from langgraph.graph import END, START, StateGraph
 from agent import nodes
 from agent.config import Settings
 from agent.nodes import WRITE_TOOL, Ctx
+from agent.redact import redact
 
 
 class AgentState(TypedDict):
@@ -20,6 +21,11 @@ class AgentState(TypedDict):
     sources: list[str]
     error: str
     reask: bool  # approval resume value was not yes or no
+
+
+def start_input(question: str) -> dict:
+    """Graph input for a new run. The checkpointer saves it before any node runs, so redact here."""
+    return {"question": redact(question)}
 
 
 def _next_step(state: AgentState) -> str:
