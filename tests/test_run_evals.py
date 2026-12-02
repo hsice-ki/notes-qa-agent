@@ -214,3 +214,20 @@ def test_one_model_below_threshold_fails_the_run(tmp_path, monkeypatch):
     monkeypatch.setattr(run_evals, "run_model", fake_run)
     assert run_evals.main(["--model", "good", "bad"]) == 1
     assert seen == ["good", "bad"]
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("cap is 6,200 dollars", "cap is 6200 dollars"),
+    ("1,000,000, then 12,500.", "1000000, then 12500."),
+    ("$6,200.50", "$6200.50"),
+    ("items 1, 2 and 3", "items 1, 2 and 3"),
+    ("codes 12,34 and 1,2345", "codes 12,34 and 1,2345"),
+    ("pi 3.141,592", "pi 3.141,592"),
+])
+def test_thousands_separators_are_stripped(text, expected):
+    assert run_evals._plain_numbers(text) == expected
+
+
+def test_comma_number_in_answer_passes():
+    case = {"expected_note_id": "note-007", "key_facts": ["6200"]}
+    assert run_evals.score(case, "The cap is 6,200 dollars", ["note-007"], "") == []
