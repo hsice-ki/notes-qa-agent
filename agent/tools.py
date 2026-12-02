@@ -1,0 +1,107 @@
+"""Note tools over the notes JSON file. Standard library only, UTF-8."""
+
+import json
+import math
+import os
+import re
+import tempfile
+from pathlib import Path
+
+STOPWORDS = frozenset(
+    """a about an and are as at be been but by can could did do does for from how i if in
+    is it its me my of on or our should so that the these this those to was we were what
+    when where which who why will with would you your""".split()
+)
+MAX_RESULTS = 10
+HEAD_WEIGHT = 3  # title and tag hits
+BODY_WEIGHT = 1  # text and transcript hits
+
+
+def _load(path: Path) -> list[dict]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _words(value: str) -> set[str]:
+    return set(re.findall(r"\w+", value.lower()))
+
+
+def _check_id(note_id) -> None:
+    if not isinstance(note_id, str):
+        raise ValueError("note_id must be a string")
+
+
+def _find(notes: list[dict], note_id: str) -> dict:
+    for note in notes:
+        if note["id"] == note_id:
+            return note
+    raise ValueError(f"Unknown note id: {note_id}")
+
+
+def search_notes(path: Path, query: str) -> list[dict]:
+    if not isinstance(query, str):
+        raise ValueError("query must be a string")
+    words = _words(query)
+    if not words:
+        raise ValueError("query is empty")
+    terms = words - STOPWORDS
+    if not terms:
+        return []
+
+    indexed = []
+    for note in _load(path):
+        head = _words(note["title"]) | {w for tag in note["tags"] for w in _words(tag)}
+        body = _words(note["text"]) | _words(note["transcript"])
+        indexed.append((note, head, body))
+
+    # Rare terms count more: idf = log(1 + N / df), df = notes containing the term.
+    total = len(indexed)
+    df = {t: sum(t in head or t in body for _, head, body in indexed) for t in terms}
+
+    ranked = []
+    for index, (note, head, body) in enumerate(indexed):
+        score = 0.0
+        for t in terms:
+            weight = (HEAD_WEIGHT if t in head else 0) + (BODY_WEIGHT if t in body else 0)
+            if weight:
+                score += weight * math.log(1 + total / df[t])
+        if score > 0:
+            ranked.append((-score, index, note))
+
+    ranked.sort(key=lambda row: row[:2])
+    return [{"id": note["id"], "title": note["title"]} for _, _, note in ranked[:MAX_RESULTS]]
+
+
+def get_note(path: Path, note_id: str) -> str:
+    _check_id(note_id)
+    note = _find(_load(path), note_id)
+    return f"{note['title']}\nTags: {', '.join(note['tags'])}\n\n{note['text']}"
+
+
+def get_transcript(path: Path, note_id: str) -> str:
+    _check_id(note_id)
+    note = _find(_load(path), note_id)
+    return note["transcript"] or f"Note {note_id} has no transcript."
+
+
+def update_note_tags(path: Path, note_id: str, tags: list[str]) -> str:
+    _check_id(note_id)
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        raise ValueError("tags must be a list of strings")
+    path = Path(path)
+    notes = _load(path)
+    _find(notes, note_id)["tags"] = list(tags)
+    _write_atomic(path, notes)
+    return f"Updated tags on {note_id}: {', '.join(tags) or '(none)'}"
+
+
+def _write_atomic(path: Path, notes: list[dict]) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(notes, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
