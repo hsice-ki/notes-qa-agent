@@ -1121,6 +1121,7 @@
     if (e.decision) bits.push("decision " + e.decision);
     if (Array.isArray(e.new_tags)) bits.push("tags " + e.new_tags.join(", "));
     if (e.error) bits.push("error: " + oneLine(e.error, 80));
+    if (e.message) bits.push((e.url ? e.url + ": " : "") + e.message);
     return oneLine(bits.join("; ") || compactArgs(e), 160);
   }
 
