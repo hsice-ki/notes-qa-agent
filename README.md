@@ -1,16 +1,24 @@
 # Notes Q&A Agent
 
-A command-line agent that answers questions from your saved notes and video transcripts, and cites the note each answer came from. It runs a local model through LM Studio. The only write it can make is changing a note's tags, and only after you type `yes`.
+An agent that answers questions from your saved notes and video transcripts, and cites the note each answer came from. It runs a local model through LM Studio. It has a web UI on your own PC and a command line. The only write it can make is changing a note's tags, and only after you approve it.
 
 Status: v1. Notes come from a local fixture file (`fixtures/notes.json`), not from Notion yet. All fixture content is invented.
 
 ## How to run
 
 ```
-docker compose run --rm agent ask "What ratio should I feed my sourdough starter by weight?"
+docker compose up web
 ```
 
-LM Studio must be running on the host first (see Setup).
+Then open http://localhost:8000.
+
+LM Studio must be running on the host first (see Setup). Press Ctrl+C to stop. The web UI listens only on `127.0.0.1` on your PC, and it has no login, so do not change the published port to a public address.
+
+### Command line
+
+```
+docker compose run --rm agent ask "What ratio should I feed my sourdough starter by weight?"
+```
 
 ## Setup
 
@@ -22,12 +30,16 @@ LM Studio must be running on the host first (see Setup).
    docker compose build
    ```
 4. Optional: copy `.env.example` to `.env` and change a setting. Leave it out to use the defaults.
-5. Ask a question:
+5. Start the web UI and open http://localhost:8000:
+   ```
+   docker compose up web
+   ```
+   Or ask a question from the command line:
    ```
    docker compose run --rm agent ask "your question"
    ```
 
-To run without Docker, install uv and run `uv sync`, then `uv run python -m agent ask "your question"`. In that case LM Studio is reached at `http://localhost:1234/v1` by default.
+To run without Docker, install uv and run `uv sync`, then `uv run python -m agent web` (web UI at http://127.0.0.1:8000, or `--port N`) or `uv run python -m agent ask "your question"`. In that case LM Studio is reached at `http://localhost:1234/v1` by default.
 
 To run local commands with your `.env` settings (for example the ingest command below), pass the file to uv:
 
@@ -63,6 +75,16 @@ Settings come from environment variables. In Docker, `docker-compose.yml` passes
 | `FIXTURES_PATH` | `/app/fixtures/notes.json` in Docker, `./fixtures/notes.json` outside Docker | Source notes file. Copied to `DATA_DIR` on first run. |
 | `WHISPER_MODEL` | `large-v3-turbo` | Whisper model that `ingest` uses. |
 | `WHISPER_DIR` | `DATA_DIR/models` (`/app/data/models` in Docker) | Where the Whisper model is stored. |
+| `WEB_HOST` | `127.0.0.1` | Address the web UI listens on. Compose sets `0.0.0.0` inside the container only; the host port stays on `127.0.0.1`. |
+
+## Web UI
+
+`docker compose up web` (or `python -m agent web`) serves the UI and its JSON API at `http://localhost:8000`.
+
+- Requests are accepted only when the Host header is `localhost` or `127.0.0.1`, which blocks DNS rebinding. A browser `Origin` must also be local. POST bodies must be JSON, up to 64 KB.
+- Tag changes from the UI use the same approval step as the command line. Nothing is written until you approve. Pending approvals are read from the checkpoint file, so they are still listed after a restart.
+- Ingest jobs run one at a time in the server. A job list is kept in memory, so it is empty after a restart. Notes and the audit log are not affected.
+- Every graph run is serialized by one lock, so two requests cannot decide the same approval.
 
 ## Approval and resume
 
@@ -112,7 +134,7 @@ uv sync
 uv run pytest -q
 ```
 
-Tests use a fake model. They check redaction, the approval gate, the audit log and the note tools.
+Tests use a fake model. They check redaction, the approval gate, the audit log, the note tools, and the web server (security checks, approvals, pending after restart, ingest jobs). The web tests start the server on a random port with temporary data.
 
 ## Model tool-calling check
 
@@ -145,6 +167,7 @@ CI runs `--fake` only. A green CI run checks that the tests and the scorer work.
 - [ ] Real evals run and their results are committed in `evals/results/`.
 - [ ] Check security advisories for LangGraph and LangChain before each release. This project pins `langgraph` and `langgraph-checkpoint-sqlite` directly. Check LangChain too if it appears in `uv.lock`.
 - [ ] `docker compose build` succeeds and `docker compose run --rm agent --help` prints usage.
+- [ ] `docker compose up web` serves http://localhost:8000.
 
 ## Limits
 
