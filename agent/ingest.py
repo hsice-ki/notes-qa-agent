@@ -40,6 +40,7 @@ def download_audio(url: str, workdir: Path) -> tuple[Path, dict]:
         "outtmpl": str(Path(workdir) / "%(id)s.%(ext)s"),
         "restrictfilenames": True,
         "quiet": True,
+        "noprogress": True,
         "no_warnings": True,
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
