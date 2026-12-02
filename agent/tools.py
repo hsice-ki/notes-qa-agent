@@ -73,10 +73,19 @@ def search_notes(path: Path, query: str) -> list[dict]:
     return [{"id": note["id"], "title": note["title"]} for _, _, note in ranked[:MAX_RESULTS]]
 
 
+TRANSCRIPT_HINT = (
+    'This note has a transcript. Call get_transcript with note_id "{note_id}" '
+    "before you say the notes do not answer the question."
+)
+
+
 def get_note(path: Path, note_id: str) -> str:
     _check_id(note_id)
     note = _find(_load(path), note_id)
-    return f"{note['title']}\nTags: {', '.join(note['tags'])}\n\n{note['text']}"
+    body = f"{note['title']}\nTags: {', '.join(note['tags'])}\n\n{note['text']}"
+    if note["transcript"].strip():
+        body += "\n\n" + TRANSCRIPT_HINT.format(note_id=note_id)
+    return body
 
 
 def get_transcript(path: Path, note_id: str) -> str:
