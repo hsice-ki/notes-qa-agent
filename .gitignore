@@ -1,5 +1,21 @@
+# Secrets: never commit. Only .env.example (with empty values) is tracked.
+.env
+.env.*
+!.env.example
+
+# Local data: notes, transcripts, audit log, checkpoints, downloads, models
+data/
+models/
+*.sqlite
+*.sqlite-*
+*.log
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.webm
+
+# Python
 .venv/
 __pycache__/
 .pytest_cache/
-.env
-data/
