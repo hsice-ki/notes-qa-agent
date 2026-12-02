@@ -3,6 +3,19 @@
 Status: Approved for build; open questions answered 2026-12-02
 Last updated: 2026-12-02
 
+## 0. Change on 2026-12-02: phases after v1
+
+The owner added a web UI, transcription, and better retrieval. Where this section conflicts with a later section, this section wins. The v1 code stays valid; the lines "Web UI", "Creating new notes", and "the watcher ... is not part of this project" apply to phase 1 only.
+
+| Phase | Release | Work | Done when |
+|---|---|---|---|
+| 1 | v0.1.0 | v1 as specified below | Section 13 is met |
+| 2 | v0.2.0 | Ingestion on this PC: a YouTube or Instagram link is downloaded with `yt-dlp`, transcribed with a local Whisper `large-v3-turbo` model, and saved as a searchable note. No SSH server, no logins, no browser cookies | The owner's test links are ingested, or each failure has a `needs-human-review` issue |
+| 3 | v0.3.0 | Web UI bound to `127.0.0.1`, no login: ask, cited sources, browse notes, add a link, approve or reject tag changes. Dark and light themes, custom SVG artwork | Driven in a real browser with screenshots |
+| 4 | v0.4.0 | Retrieval over long transcripts (passages and embeddings), and a read-only Notion inbox reader | Evals stay at or above 80%; Notion is tested against fakes until a token is in `.env` |
+
+Rules for all phases: transcripts of third-party content stay in the untracked `data/` folder. Secrets and the Notion database ID live only in `.env`; `.env.example` holds empty values. Notion is never written to. The GitHub repository stays private.
+
 ## 1. Goal
 
 Ask questions about saved notes and video transcripts in the Notion inbox, and get answers that cite the source note. The project also serves as a portfolio piece for production-style agent work: state management, governance, evaluation, and deployment.
