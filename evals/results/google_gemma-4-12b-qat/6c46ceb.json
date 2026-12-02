@@ -1,0 +1,12 @@
+{
+  "model": "google/gemma-4-12b-qat",
+  "commit": "6c46ceb",
+  "dirty": false,
+  "timestamp": "2026-12-02T19:54:34.168137+00:00",
+  "total": 35,
+  "passed": 35,
+  "pass_rate": 1.0,
+  "threshold": 0.8,
+  "failing_case_ids": [],
+  "failures": []
+}
