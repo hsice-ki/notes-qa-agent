@@ -29,6 +29,28 @@ LM Studio must be running on the host first (see Setup).
 
 To run without Docker, install uv and run `uv sync`, then `uv run python -m agent ask "your question"`. In that case LM Studio is reached at `http://localhost:1234/v1` by default.
 
+To run local commands with your `.env` settings (for example the ingest command below), pass the file to uv:
+
+```
+uv run --env-file .env python -m agent ingest "https://youtu.be/VIDEO_ID"
+```
+
+Without `--env-file`, the settings in `.env` are ignored and the defaults are used.
+
+## Add a video
+
+`ingest` saves a YouTube or Instagram video as a searchable note. It downloads the audio with `yt-dlp`, transcribes it with a local Whisper model, and writes the note to `notes.json`.
+
+```
+docker compose run --rm agent ingest "https://youtu.be/VIDEO_ID" "https://www.instagram.com/reel/CODE/"
+```
+
+- Only `https` links to `youtube.com`, `youtu.be`, `instagram.com` and their `www.`/`m.` names are accepted. Playlists are not downloaded.
+- The first ingest downloads the Whisper model, about 1.6 GB. It is saved in the data volume, so later runs do not download it again. Use a fast connection for the first run.
+- Ingesting the same link again replaces the transcript and description and keeps the note ID and tags.
+- Each link prints `note-NNN  title` on success. A failed link prints an error and the rest still run. The command exits with 1 if any link failed.
+- No cookies or logins are used, so private or login-only videos fail.
+
 ## Settings
 
 Settings come from environment variables. In Docker, `docker-compose.yml` passes them to the container. A value you set in your shell or in `.env` replaces the default.
@@ -39,6 +61,8 @@ Settings come from environment variables. In Docker, `docker-compose.yml` passes
 | `LMSTUDIO_BASE_URL` | `http://host.docker.internal:1234/v1` in Docker, `http://localhost:1234/v1` outside Docker | LM Studio address. Inside a container, `localhost` means the container, so do not use it there. |
 | `DATA_DIR` | `/app/data` in Docker, `./data` outside Docker | Where the working notes, audit log and checkpoints are written. |
 | `FIXTURES_PATH` | `/app/fixtures/notes.json` in Docker, `./fixtures/notes.json` outside Docker | Source notes file. Copied to `DATA_DIR` on first run. |
+| `WHISPER_MODEL` | `large-v3-turbo` | Whisper model that `ingest` uses. |
+| `WHISPER_DIR` | `DATA_DIR/models` (`/app/data/models` in Docker) | Where the Whisper model is stored. |
 
 ## Approval and resume
 

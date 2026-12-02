@@ -1,4 +1,4 @@
-"""Command line: python -m agent ask "question" | python -m agent resume <thread_id>"""
+"""Command line: python -m agent ask "question" | resume <thread_id> | ingest <url> [<url> ...]"""
 
 import argparse
 import sqlite3
@@ -9,8 +9,10 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 from openai import OpenAI
 
+from agent import audit, tools
 from agent.config import Settings, load_settings
 from agent.graph import build_graph
+from agent.ingest import ingest
 
 
 class Paused(Exception):
@@ -94,6 +96,21 @@ def cmd_resume(settings: Settings, thread_id: str) -> int:
         conn.close()
 
 
+def cmd_ingest(settings: Settings, urls: list[str]) -> int:
+    failed = 0
+    for url in urls:
+        try:
+            note_id = ingest(settings, url)
+            title = tools.get_note(settings.notes_path, note_id).split("\n", 1)[0]
+            audit.log(settings.audit_path, "ingest", url=url, note_id=note_id)
+            print(f"{note_id}  {title}")
+        except Exception as exc:  # one bad link must not stop the rest
+            failed += 1
+            audit.log(settings.audit_path, "error", url=url, message=str(exc))
+            print(f"error: {url}: {exc}", file=sys.stderr)
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="python -m agent")
@@ -102,12 +119,16 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("question")
     resume = sub.add_parser("resume", help="answer a paused approval")
     resume.add_argument("thread_id")
+    add = sub.add_parser("ingest", help="save YouTube or Instagram videos as notes")
+    add.add_argument("urls", nargs="+", metavar="url")
     args = parser.parse_args(argv)
 
     settings = load_settings()
     try:
         if args.command == "ask":
             return cmd_ask(settings, args.question)
+        if args.command == "ingest":
+            return cmd_ingest(settings, args.urls)
         return cmd_resume(settings, args.thread_id)
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)

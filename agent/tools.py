@@ -5,6 +5,8 @@ import math
 import os
 import re
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 STOPWORDS = frozenset(
@@ -83,15 +85,75 @@ def get_transcript(path: Path, note_id: str) -> str:
     return note["transcript"] or f"Note {note_id} has no transcript."
 
 
+LOCK_TIMEOUT = 10.0  # seconds to wait for another process to finish a write
+LOCK_STALE = 60.0  # a lock file older than this is left by a crash and is removed
+
+
+@contextmanager
+def _locked(path: Path):
+    """Cross-process lock for a read-modify-write of the notes file. Standard library only."""
+    lock = path.with_name(path.name + ".lock")
+    deadline = time.monotonic() + LOCK_TIMEOUT
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > LOCK_STALE:
+                    lock.unlink(missing_ok=True)
+                    continue
+            except FileNotFoundError:
+                continue
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"notes file is locked by another process: {lock}") from None
+            time.sleep(0.05)
+    os.close(fd)
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def update_note_tags(path: Path, note_id: str, tags: list[str]) -> str:
     _check_id(note_id)
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         raise ValueError("tags must be a list of strings")
     path = Path(path)
-    notes = _load(path)
-    _find(notes, note_id)["tags"] = list(tags)
-    _write_atomic(path, notes)
+    with _locked(path):
+        notes = _load(path)
+        _find(notes, note_id)["tags"] = list(tags)
+        _write_atomic(path, notes)
     return f"Updated tags on {note_id}: {', '.join(tags) or '(none)'}"
+
+
+def add_or_replace_note(path: Path, *, source: str, title: str, text: str,
+                        transcript: str, tags: list[str]) -> str:
+    """Add a note, or replace the one whose first text line equals `source`.
+
+    A replaced note keeps its id and tags. Returns the note id.
+    """
+    path = Path(path)
+    with _locked(path):
+        notes = _load(path)
+        existing = next(
+            (n for n in notes if str(n.get("text", "")).split("\n", 1)[0] == source), None
+        )
+        if existing is not None:
+            existing.update(title=title, text=text, transcript=transcript)
+            note_id = existing["id"]
+        else:
+            note_id = _next_id(notes)
+            notes.append({"id": note_id, "title": title, "tags": list(tags),
+                          "text": text, "transcript": transcript})
+        _write_atomic(path, notes)
+    return note_id
+
+
+def _next_id(notes: list[dict]) -> str:
+    numbers = [int(m.group(1)) for n in notes
+               if (m := re.fullmatch(r"note-(\d+)", str(n.get("id", ""))))]
+    return f"note-{max(numbers, default=0) + 1:03d}"
 
 
 def _write_atomic(path: Path, notes: list[dict]) -> None:
