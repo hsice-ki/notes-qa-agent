@@ -1,0 +1,35 @@
+{"id": "case-001", "question": "What ratio should I feed my sourdough starter by weight?", "expected_note_id": "note-001", "key_facts": ["1:2:2"]}
+{"id": "case-002", "question": "Which Proxmox version did the cluster upgrade end on?", "expected_note_id": "note-002", "key_facts": ["8.2.4"]}
+{"id": "case-003", "question": "Which service restarted last on node three during the Proxmox upgrade?", "expected_note_id": "note-002", "key_facts": ["ceph monitor"]}
+{"id": "case-004", "question": "How far apart were the Brandywine tomato plants spaced to help airflow?", "expected_note_id": "note-003", "key_facts": ["60 cm"]}
+{"id": "case-005", "question": "What disease showed on the lower leaves of the Brandywine tomatoes in July?", "expected_note_id": "note-003", "key_facts": ["early blight"]}
+{"id": "case-006", "question": "Which airport did the Lisbon weekend return flight leave from?", "expected_note_id": "note-004", "key_facts": ["Humberto Delgado"]}
+{"id": "case-007", "question": "Which tram number did the Lisbon vlog ride up through Alfama?", "expected_note_id": "note-004", "key_facts": ["tram 28"]}
+{"id": "case-008", "question": "What is the peak distance of the long run in the 12-week running plan?", "expected_note_id": "note-005", "key_facts": ["18 km"]}
+{"id": "case-009", "question": "What slope should hardwood tails use in the hand-cut dovetail video?", "expected_note_id": "note-006", "key_facts": ["1:8"]}
+{"id": "case-010", "question": "What chisel width is used to chop waste in the dovetail video?", "expected_note_id": "note-006", "key_facts": ["6 mm chisel"]}
+{"id": "case-011", "question": "What is the yearly contribution cap in my Roth IRA notes?", "expected_note_id": "note-007", "key_facts": ["6200"]}
+{"id": "case-012", "question": "What extra allowance applies to Roth contributors aged 50 and over?", "expected_note_id": "note-007", "key_facts": ["catch-up"]}
+{"id": "case-013", "question": "How many months of essential expenses does the emergency fund video recommend saving first?", "expected_note_id": "note-008", "key_facts": ["four months"]}
+{"id": "case-014", "question": "What interest rate does the speaker's emergency fund account pay?", "expected_note_id": "note-008", "key_facts": ["4.1 percent"]}
+{"id": "case-015", "question": "How far apart should jalapeno seedlings be spaced in the raised bed?", "expected_note_id": "note-009", "key_facts": ["45 cm"]}
+{"id": "case-016", "question": "How long should cold brew steep in the fridge?", "expected_note_id": "note-010", "key_facts": ["16 hours"]}
+{"id": "case-017", "question": "Which device hosts the Home Assistant instance in the hall closet?", "expected_note_id": "note-011", "key_facts": ["Raspberry Pi 4"]}
+{"id": "case-018", "question": "What time does the nightly Home Assistant backup run?", "expected_note_id": "note-011", "key_facts": ["03:15"]}
+{"id": "case-019", "question": "What grit is the finishing stone in the gyuto sharpening video?", "expected_note_id": "note-012", "key_facts": ["6000 grit"]}
+{"id": "case-020", "question": "How many degrees per side should the gyuto blade be held at while sharpening?", "expected_note_id": "note-012", "key_facts": ["15 degrees"]}
+{"id": "case-021", "question": "Where on the lake did the kayak rental happen?", "expected_note_id": "note-013", "key_facts": ["north dock"]}
+{"id": "case-022", "question": "How far did the kayak day paddle to the island on Lake Harrow?", "expected_note_id": "note-013", "key_facts": ["6 km"]}
+{"id": "case-023", "question": "How much weight is added when eight clean reps are completed for three sets?", "expected_note_id": "note-014", "key_facts": ["2.5 kg"]}
+{"id": "case-024", "question": "How much should the load drop during the deload week in the bench press video?", "expected_note_id": "note-014", "key_facts": ["40 percent"]}
+{"id": "case-025", "question": "What grit paper flattens a smoothing plane sole?", "expected_note_id": "note-015", "key_facts": ["220 grit"]}
+{"id": "case-026", "question": "What blade projection is suggested in the hand plane tuning checklist?", "expected_note_id": "note-015", "key_facts": ["0.05 mm"]}
+{"id": "case-027", "question": "What cap does the envelope budget put on fun spending?", "expected_note_id": "note-016", "key_facts": ["30 percent"]}
+{"id": "case-028", "question": "Which worm species does the indoor composting video recommend?", "expected_note_id": "note-017", "key_facts": ["red wigglers"]}
+{"id": "case-029", "question": "Which shrine should be visited at dawn on day one of the Kyoto plan?", "expected_note_id": "note-018", "key_facts": ["Fushimi Inari"]}
+{"id": "case-030", "question": "How far ahead should the Kaiseki dinner be booked on the Kyoto itinerary?", "expected_note_id": "note-018", "key_facts": ["two weeks"]}
+{"id": "case-031", "question": "Which upstream resolver does the Pi-hole setup video use for the first test?", "expected_note_id": "note-019", "key_facts": ["Cobalt"]}
+{"id": "case-032", "question": "How long should pasta dough rest before rolling?", "expected_note_id": "note-020", "key_facts": ["30 minutes"]}
+{"id": "case-033", "question": "What beats per minute range does the zone 2 video give for a 40 year old?", "expected_note_id": "note-021", "key_facts": ["120 to 140"]}
+{"id": "case-034", "question": "How long should each zone 2 session last according to the video?", "expected_note_id": "note-021", "key_facts": ["45 minutes"]}
+{"id": "case-035", "question": "What oven temperature does the beef chuck braise call for?", "expected_note_id": "note-022", "key_facts": ["150 Celsius"]}
