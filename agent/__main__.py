@@ -1,4 +1,4 @@
-"""Command line: python -m agent ask "question" | resume <thread_id> | ingest <url> [<url> ...]"""
+"""Command line: python -m agent ask "question" | resume <thread_id> | ingest <url> [<url> ...] | web [--port N]"""
 
 import argparse
 import sqlite3
@@ -111,6 +111,19 @@ def cmd_ingest(settings: Settings, urls: list[str]) -> int:
     return 1 if failed else 0
 
 
+def cmd_web(settings: Settings, port: int) -> int:
+    from agent.web import make_server  # imported here: web.py imports this module
+
+    server = make_server(settings, port=port)
+    print(f"Serving on http://{settings.web_host}:{server.server_address[1]}  (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        server.app.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="python -m agent")
@@ -121,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     resume.add_argument("thread_id")
     add = sub.add_parser("ingest", help="save YouTube or Instagram videos as notes")
     add.add_argument("urls", nargs="+", metavar="url")
+    web = sub.add_parser("web", help="serve the web UI on localhost")
+    web.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
 
     settings = load_settings()
@@ -129,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_ask(settings, args.question)
         if args.command == "ingest":
             return cmd_ingest(settings, args.urls)
+        if args.command == "web":
+            return cmd_web(settings, args.port)
         return cmd_resume(settings, args.thread_id)
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)

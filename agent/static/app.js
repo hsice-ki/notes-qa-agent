@@ -1,0 +1,1058 @@
+"use strict";
+
+(function () {
+  const POLL_MS = 2000;
+  const PENDING_MS = 20000;
+  const STATUS_MS = 30000;
+  const THEME_KEY = "reading-room-theme";
+  const TITLES = { ask: "Ask", library: "Library", add: "Add video", approvals: "Approvals", activity: "Activity" };
+  const SOURCE_LABEL = { youtube: "YouTube", instagram: "Instagram", note: "Note" };
+  const SOURCE_ICON = { youtube: "icon-youtube.svg", instagram: "icon-instagram.svg", note: "icon-note.svg" };
+  const STATE_WORD = { done: "Answered", approval: "Waiting for approval", error: "Failed" };
+  const JOB_WORD = { queued: "Queued", running: "Running", done: "Done", error: "Failed" };
+  const EXAMPLES = [
+    "What ratio should I feed my sourdough starter?",
+    "Which notes mention cooking?",
+    "Summarize what my saved notes say about bread."
+  ];
+
+  const state = {
+    notes: null,
+    history: [],
+    pending: [],
+    pendingLoaded: false,
+    pendingError: "",
+    pendingBox: null,
+    jobs: [],
+    jobsError: "",
+    jobsBox: null,
+    pollTimer: 0,
+    routeSeq: 0
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const enc = (s) => encodeURIComponent(String(s));
+  const noteHref = (id) => "#/library/" + enc(id);
+
+  // ---------- DOM helpers (no innerHTML; server data only ever becomes text) ----------
+
+  function el(tag, props, ...kids) {
+    const node = document.createElement(tag);
+    if (props) {
+      for (const [key, value] of Object.entries(props)) {
+        if (value === null || value === undefined || value === false) continue;
+        if (key === "class") node.className = value;
+        else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2), value);
+        else if (value === true) node.setAttribute(key, "");
+        else node.setAttribute(key, String(value));
+      }
+    }
+    for (const kid of kids.flat()) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      node.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return node;
+  }
+
+  function text(s) {
+    return document.createTextNode(s == null ? "" : String(s));
+  }
+
+  function pageHead(title, intro) {
+    return el("header", { class: "page-head" },
+      el("h1", { tabindex: "-1" }, title),
+      intro ? el("p", { class: "lede" }, intro) : null);
+  }
+
+  function alertBox(title, detail, extra) {
+    return el("div", { class: "alert", role: "alert" },
+      el("p", { class: "alert-title" }, title),
+      detail ? el("p", null, detail) : null,
+      extra || null);
+  }
+
+  function emptyState(src, title, body, action) {
+    return el("div", { class: "empty" },
+      el("img", { src: src, alt: "", width: "240", height: "160" }),
+      el("h2", null, title),
+      el("p", null, body),
+      action || null);
+  }
+
+  function announce(message) {
+    const box = $("#announcer");
+    if (box) box.textContent = message;
+  }
+
+  // ---------- API ----------
+
+  async function api(path, options) {
+    const opts = options || {};
+    const init = { method: opts.method || "GET", headers: {} };
+    if (opts.body !== undefined) {
+      init.headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(opts.body);
+    }
+    let res;
+    try {
+      res = await fetch(path, init);
+    } catch (_) {
+      throw new Error("The local server did not answer. Check that it is running, then try again.");
+    }
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {
+      data = null;
+    }
+    if (!res.ok) {
+      const msg = data && typeof data.error === "string" ? data.error : "The request failed with status " + res.status + ".";
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  // ---------- Small pure helpers ----------
+
+  function safeExternalHref(url) {
+    return typeof url === "string" && /^https:\/\/\S+$/.test(url) ? url : null;
+  }
+
+  function sourceFromUrl(url) {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      if (host === "youtu.be" || host.endsWith("youtube.com")) return "youtube";
+      if (host.endsWith("instagram.com")) return "instagram";
+    } catch (_) {
+      /* not a parseable URL: fall through */
+    }
+    return "note";
+  }
+
+  function normalizeTag(s) {
+    return String(s || "").trim().replace(/\s+/g, " ").slice(0, 40);
+  }
+
+  function sameTags(a, b) {
+    return a.length === b.length && a.every((t) => b.includes(t));
+  }
+
+  function isActive(job) {
+    return job.status === "queued" || job.status === "running";
+  }
+
+  function safeDecode(s) {
+    try {
+      return decodeURIComponent(s);
+    } catch (_) {
+      return s;
+    }
+  }
+
+  function parseHash() {
+    const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(safeDecode);
+    return [parts[0] || "ask", parts[1] || ""];
+  }
+
+  function paragraphBlock(raw) {
+    const parts = String(raw).split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean);
+    return el("div", { class: "reading" }, parts.map((p) => el("p", null, p)));
+  }
+
+  function backLink() {
+    return el("a", { class: "back-link", href: "#/library" }, "Back to library");
+  }
+
+  // ---------- Theme ----------
+
+  function readTheme() {
+    try {
+      const v = localStorage.getItem(THEME_KEY);
+      return v === "light" || v === "dark" ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveTheme(v) {
+    try {
+      localStorage.setItem(THEME_KEY, v);
+    } catch (_) {
+      /* storage blocked: the choice lasts for this page only */
+    }
+  }
+
+  function effectiveTheme() {
+    const set = document.documentElement.getAttribute("data-theme");
+    if (set === "light" || set === "dark") return set;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  function updateThemeButton() {
+    const next = effectiveTheme() === "dark" ? "light" : "dark";
+    $("#theme-toggle").textContent = next === "dark" ? "Use dark theme" : "Use light theme";
+  }
+
+  // ---------- Status, approvals, jobs (shared state) ----------
+
+  async function refreshStatus() {
+    const model = $("#model-name");
+    const server = $("#server-state");
+    const count = $("#notes-count");
+    try {
+      const s = await api("/api/status");
+      model.textContent = "Model: " + s.model;
+      count.textContent = s.notes + (s.notes === 1 ? " note saved" : " notes saved");
+      server.textContent = s.model_server_ok ? "Model server running" : "Model server not reachable";
+      server.className = "server-state " + (s.model_server_ok ? "is-ok" : "is-bad");
+    } catch (e) {
+      model.textContent = "Model: unknown";
+      server.textContent = e.message;
+      server.className = "server-state is-bad";
+    }
+  }
+
+  function updateBadges() {
+    const n = state.pending.length;
+    document.querySelectorAll("[data-approval-count]").forEach((badge) => {
+      badge.textContent = String(n);
+      badge.hidden = n === 0;
+    });
+  }
+
+  async function refreshPending() {
+    try {
+      const d = await api("/api/pending");
+      state.pending = Array.isArray(d.pending) ? d.pending : [];
+      state.pendingError = "";
+      state.pendingLoaded = true;
+    } catch (e) {
+      state.pendingError = e.message;
+    }
+    updateBadges();
+    if (state.pendingBox && state.pendingBox.isConnected) paintPending();
+  }
+
+  function paintPending() {
+    const box = state.pendingBox;
+    if (!box) return;
+    if (!state.pendingLoaded) {
+      box.replaceChildren(el("p", { class: "muted" }, state.pendingError || "Loading pending changes."));
+      return;
+    }
+    if (state.pendingError) {
+      box.replaceChildren(alertBox("Pending changes could not be refreshed.", state.pendingError));
+      return;
+    }
+    if (state.pending.length === 0) {
+      box.replaceChildren(emptyState("empty-approvals.svg", "Nothing waits for you",
+        "Tag changes you propose from a note appear here. Approving one writes it. Rejecting one writes nothing."));
+      return;
+    }
+    const n = state.pending.length;
+    box.replaceChildren(
+      el("p", { class: "muted" }, n + (n === 1 ? " change waits for your decision." : " changes wait for your decision.")),
+      el("ul", { class: "stack-list" }, state.pending.map((r) => el("li", null, renderProposal(r))))
+    );
+  }
+
+  function openApproval(result) {
+    const dialog = $("#approval-dialog");
+    $("#approval-body").replaceChildren(renderProposal(result));
+    if (!dialog.open) dialog.showModal();
+    announce("A tag change is waiting for your approval.");
+  }
+
+  function tagList(tags, changed, kind) {
+    if (!tags.length) return el("p", { class: "muted" }, "No tags.");
+    return el("ul", { class: "tag-list" }, tags.map((t) =>
+      el("li", { class: "tag" + (changed.includes(t) ? " tag-" + kind : "") }, t)));
+  }
+
+  function summarize(added, removed) {
+    const parts = [];
+    if (added.length) parts.push("Adds " + added.join(", ") + ".");
+    if (removed.length) parts.push("Removes " + removed.join(", ") + ".");
+    return parts.length ? parts.join(" ") : "No tag changes.";
+  }
+
+  function renderProposal(result) {
+    const p = result.proposal;
+    const current = p && Array.isArray(p.current_tags) ? p.current_tags : [];
+    const next = p && Array.isArray(p.new_tags) ? p.new_tags : [];
+    const added = next.filter((t) => !current.includes(t));
+    const removed = current.filter((t) => !next.includes(t));
+    const msg = el("div", { class: "decision-msg", "aria-live": "polite" });
+    const approve = el("button", { type: "button", class: "btn btn-primary" }, "Approve");
+    const reject = el("button", { type: "button", class: "btn" }, "Reject");
+    const controls = [approve, reject];
+    approve.addEventListener("click", () => decideChange(result.thread_id, "yes", controls, msg));
+    reject.addEventListener("click", () => decideChange(result.thread_id, "no", controls, msg));
+    if (!p) {
+      return el("article", { class: "proposal" },
+        el("p", null, "A change is waiting for approval, but the run did not include its details."),
+        msg,
+        el("div", { class: "actions" }, approve, reject));
+    }
+    return el("article", { class: "proposal" },
+      el("h3", null, p.title || p.note_id),
+      el("div", { class: "diff" },
+        el("section", { class: "diff-side" }, el("h4", null, "Now"), tagList(current, removed, "removed")),
+        el("section", { class: "diff-side" }, el("h4", null, "After approval"), tagList(next, added, "added"))),
+      el("p", { class: "diff-summary" }, summarize(added, removed)),
+      msg,
+      el("div", { class: "actions" }, approve, reject));
+  }
+
+  async function decideChange(threadId, decision, controls, msg) {
+    controls.forEach((b) => (b.disabled = true));
+    msg.replaceChildren();
+    try {
+      const res = await api("/api/decision", { method: "POST", body: { thread_id: threadId, decision: decision } });
+      state.notes = null;
+      if (res.status === "approval") {
+        openApproval(res);
+        return;
+      }
+      if (res.status === "error") throw new Error(res.error || "The run ended with an error.");
+      const dialog = $("#approval-dialog");
+      if (dialog.open) dialog.close();
+      announce(decision === "yes" ? "Change approved." : "Change rejected. No tags were changed.");
+      await refreshPending();
+    } catch (e) {
+      msg.replaceChildren(alertBox("The decision did not complete.",
+        e.message + " Check Activity to see whether anything was recorded."));
+      controls.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  function isJobsVisible() {
+    return state.jobsBox && state.jobsBox.isConnected;
+  }
+
+  async function refreshJobs() {
+    clearTimeout(state.pollTimer);
+    state.pollTimer = 0;
+    try {
+      const d = await api("/api/jobs");
+      state.jobs = Array.isArray(d.jobs) ? d.jobs : [];
+      state.jobsError = "";
+    } catch (e) {
+      state.jobsError = e.message;
+    }
+    paintJobs();
+    if (!state.jobsError && state.jobs.some(isActive)) {
+      state.pollTimer = setTimeout(refreshJobs, POLL_MS);
+    }
+  }
+
+  function paintJobs() {
+    if (!isJobsVisible()) return;
+    const children = [];
+    if (state.jobsError) {
+      children.push(alertBox("Job progress is not updating.", state.jobsError,
+        el("div", { class: "actions" }, el("button", { type: "button", class: "btn", onclick: refreshJobs }, "Try again"))));
+    }
+    if (state.jobs.length === 0) {
+      children.push(emptyState("empty-jobs.svg", "No jobs yet",
+        "Paste a link above. Its progress appears here while it runs."));
+    } else {
+      const active = state.jobs.filter(isActive).length;
+      children.push(el("p", { class: "muted", "aria-live": "polite" },
+        active ? active + " running or queued." : "All jobs finished."));
+      children.push(el("ul", { class: "jobs" }, state.jobs.map(jobItem)));
+    }
+    state.jobsBox.replaceChildren(...children);
+  }
+
+  function jobItem(job) {
+    const src = sourceFromUrl(job.url);
+    const children = [
+      el("div", { class: "job-head" },
+        el("img", { src: SOURCE_ICON[src], alt: "", width: "32", height: "32" }),
+        el("div", { class: "job-main" },
+          el("p", { class: "job-url-text" }, job.url),
+          el("p", { class: "job-status" }, JOB_WORD[job.status] || job.status)))
+    ];
+    if (isActive(job)) {
+      children.push(el("progress", { "aria-label": "Job progress" }));
+      if (job.progress) children.push(el("p", { class: "muted" }, job.progress));
+    } else if (job.status === "done") {
+      children.push(job.note_id
+        ? el("div", { class: "actions" }, el("a", { class: "btn", href: noteHref(job.note_id) }, "Open note"))
+        : el("p", { class: "muted" }, "Done. No note ID was returned."));
+    } else if (job.status === "error") {
+      children.push(el("p", { class: "job-error" }, job.error || "The job failed without a message."));
+    }
+    return el("li", { class: "job job-" + job.status }, children);
+  }
+
+  // ---------- Ask ----------
+
+  function answerCard(question, r) {
+    const kids = [];
+    if (question) kids.push(el("p", { class: "question-echo" }, "Question: ", question));
+    if (r.status === "error") {
+      kids.push(alertBox("The run ended with an error.", r.error || "No details were returned."));
+    }
+    if (r.status === "approval") {
+      kids.push(el("div", { class: "notice" },
+        el("p", null, "This run proposes a tag change. Nothing is written until you approve it."),
+        el("button", { type: "button", class: "btn btn-primary", onclick: () => openApproval(r) }, "Review change")));
+    }
+    if (r.answer) {
+      kids.push(el("div", { class: "answer" }, r.answer));
+    } else if (r.status === "done") {
+      kids.push(el("p", { class: "muted" }, "The model returned no answer text."));
+    }
+    const sources = (Array.isArray(r.sources) ? r.sources : []).filter((s) => s && s.id);
+    if (sources.length) {
+      kids.push(el("section", { class: "sources" },
+        el("h3", null, "Cited notes"),
+        el("ul", { class: "chips" }, sources.map((s) =>
+          el("li", null, el("a", { class: "chip", href: noteHref(s.id) }, s.title || s.id))))));
+    } else if (r.status === "done") {
+      kids.push(el("p", { class: "muted" }, "No notes were cited."));
+    }
+    const heading = r.status === "error" ? "Error" : r.status === "approval" ? "Waiting for approval" : "Answer";
+    return el("article", { class: "answer-card" }, el("h2", null, heading), kids);
+  }
+
+  function viewAsk(alive) {
+    const input = el("textarea", {
+      id: "question",
+      name: "question",
+      rows: "3",
+      placeholder: "Ask about your saved notes and transcripts",
+      "aria-describedby": "question-hint"
+    });
+    const submit = el("button", { type: "submit", class: "btn btn-primary" }, "Ask");
+    const statusBox = el("div", { class: "ask-status" });
+    const resultBox = el("section", { class: "answer-region", "aria-live": "polite", "aria-label": "Answer" });
+    const historyBox = el("section", { class: "history" });
+
+    function paintHistory() {
+      if (!state.history.length) {
+        historyBox.replaceChildren();
+        return;
+      }
+      historyBox.replaceChildren(
+        el("div", { class: "history-head" },
+          el("h2", { id: "history-heading" }, "This session"),
+          el("button", {
+            type: "button",
+            class: "btn btn-ghost",
+            onclick: () => {
+              state.history = [];
+              resultBox.replaceChildren();
+              paintHistory();
+            }
+          }, "Clear history")),
+        el("ol", { class: "history-list", "aria-labelledby": "history-heading" }, state.history.map((item) =>
+          el("li", null, el("button", {
+            type: "button",
+            class: "history-item",
+            onclick: () => resultBox.replaceChildren(answerCard(item.question, item.result))
+          }, el("span", null, item.question), el("span", { class: "state" }, STATE_WORD[item.result.status] || item.result.status))))));
+    }
+
+    async function send() {
+      const q = input.value.trim();
+      if (!q) {
+        statusBox.replaceChildren(alertBox("Type a question first.", ""));
+        input.focus();
+        return;
+      }
+      submit.disabled = true;
+      const started = Date.now();
+      const elapsed = el("span", null, "0 s");
+      const timer = setInterval(() => {
+        elapsed.textContent = Math.round((Date.now() - started) / 1000) + " s";
+      }, 1000);
+      if (alive()) {
+        statusBox.replaceChildren(el("div", { class: "loading" },
+          el("p", null, "Asking the local model. Local models can take a while, sometimes a minute or more. Keep this tab open."),
+          el("progress", { "aria-label": "Waiting for the model" }),
+          el("p", { class: "muted" }, "Waiting for ", elapsed)));
+      }
+      try {
+        const r = await api("/api/ask", { method: "POST", body: { question: q } });
+        state.history.unshift({ question: q, result: r });
+        if (r.status === "approval") {
+          openApproval(r);
+          refreshPending();
+        }
+        if (alive()) {
+          statusBox.replaceChildren();
+          resultBox.replaceChildren(answerCard(q, r));
+          paintHistory();
+        }
+      } catch (e) {
+        if (alive()) {
+          statusBox.replaceChildren(alertBox("The question was not answered.", e.message,
+            el("p", { class: "muted" }, "Check that the model server is running, then ask again.")));
+        }
+      } finally {
+        clearInterval(timer);
+        submit.disabled = false;
+      }
+    }
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    const form = el("form", {
+      class: "ask-form",
+      "aria-label": "Ask a question",
+      onsubmit: (e) => {
+        e.preventDefault();
+        send();
+      }
+    },
+      el("label", { for: "question" }, "Question"),
+      input,
+      el("div", { class: "form-row" },
+        el("p", { id: "question-hint", class: "hint" }, "Enter sends. Shift+Enter starts a new line."),
+        submit));
+
+    const examples = el("ul", { class: "examples", "aria-label": "Example questions" },
+      EXAMPLES.map((q) => el("li", null, el("button", {
+        type: "button",
+        class: "example",
+        onclick: () => {
+          input.value = q;
+          input.focus();
+        }
+      }, q))));
+
+    paintHistory();
+
+    return el("div", { class: "stack" },
+      pageHead("Ask your notes", "Answers come from your saved notes and transcripts. Each answer lists the notes it used."),
+      state.history.length ? null : el("img", { class: "hero-art", src: "hero-ask.svg", alt: "", width: "480", height: "300" }),
+      form,
+      el("div", null, el("p", { class: "muted" }, "Try asking"), examples),
+      statusBox,
+      resultBox,
+      historyBox);
+  }
+
+  // ---------- Library ----------
+
+  function noteCard(n) {
+    const tags = Array.isArray(n.tags) ? n.tags : [];
+    const source = SOURCE_LABEL[n.source] ? n.source : "note";
+    return el("li", null, el("article", { class: "note-card" },
+      el("div", { class: "note-meta" },
+        el("img", { src: SOURCE_ICON[source], alt: "", width: "26", height: "26" }),
+        el("span", null, SOURCE_LABEL[source]),
+        el("span", { class: n.has_transcript ? "flag" : "flag flag-muted" }, n.has_transcript ? "Transcript" : "No transcript")),
+      el("h2", null, el("a", { href: noteHref(n.id) }, n.title || n.id)),
+      n.preview ? el("p", { class: "preview" }, n.preview) : null,
+      tags.length ? el("ul", { class: "tag-list" }, tags.map((t) => el("li", { class: "tag" }, t))) : el("p", { class: "muted" }, "No tags.")));
+  }
+
+  function viewLibrary(alive) {
+    const search = el("input", { type: "search", id: "lib-search", autocomplete: "off", placeholder: "Title, text or tag" });
+    const tagSelect = el("select", { id: "lib-tag" }, el("option", { value: "all" }, "All tags"));
+    const sourceSelect = el("select", { id: "lib-source" },
+      el("option", { value: "all" }, "All sources"),
+      el("option", { value: "youtube" }, "YouTube"),
+      el("option", { value: "instagram" }, "Instagram"),
+      el("option", { value: "note" }, "Note"));
+    const countLine = el("p", { class: "muted", "aria-live": "polite" });
+    const listBox = el("div");
+
+    function fillTags() {
+      const prev = tagSelect.value;
+      const tags = [...new Set((state.notes || []).flatMap((n) => (Array.isArray(n.tags) ? n.tags : [])))]
+        .sort((a, b) => a.localeCompare(b));
+      tagSelect.replaceChildren(el("option", { value: "all" }, "All tags"), ...tags.map((t) => el("option", { value: t }, t)));
+      tagSelect.value = tags.includes(prev) ? prev : "all";
+    }
+
+    function draw() {
+      const notes = state.notes || [];
+      const q = search.value.trim().toLowerCase();
+      const tag = tagSelect.value;
+      const src = sourceSelect.value;
+      const shown = notes.filter((n) => {
+        const tags = Array.isArray(n.tags) ? n.tags : [];
+        if (src !== "all" && n.source !== src) return false;
+        if (tag !== "all" && !tags.includes(tag)) return false;
+        if (!q) return true;
+        return [n.title, n.preview, ...tags].join(" ").toLowerCase().includes(q);
+      });
+      countLine.textContent = notes.length ? "Showing " + shown.length + " of " + notes.length + " notes." : "";
+      if (!notes.length) {
+        listBox.replaceChildren(emptyState("empty-library.svg", "No notes yet",
+          "Add a video from the Add video screen. Its note appears here once the transcript is ready.",
+          el("a", { class: "btn btn-primary", href: "#/add" }, "Add a video")));
+      } else if (!shown.length) {
+        listBox.replaceChildren(emptyState("empty-search.svg", "No notes match",
+          "Try another word, or clear the filters.",
+          el("button", {
+            type: "button",
+            class: "btn",
+            onclick: () => {
+              search.value = "";
+              tagSelect.value = "all";
+              sourceSelect.value = "all";
+              draw();
+            }
+          }, "Clear filters")));
+      } else {
+        listBox.replaceChildren(el("ul", { class: "note-grid" }, shown.map((n) => noteCard(n))));
+      }
+    }
+
+    search.addEventListener("input", draw);
+    tagSelect.addEventListener("change", draw);
+    sourceSelect.addEventListener("change", draw);
+
+    if (state.notes) {
+      fillTags();
+      draw();
+    } else {
+      listBox.replaceChildren(el("p", { class: "muted" }, "Loading notes."));
+    }
+
+    api("/api/notes")
+      .then((d) => {
+        if (!alive()) return;
+        state.notes = Array.isArray(d.notes) ? d.notes : [];
+        fillTags();
+        draw();
+      })
+      .catch((e) => {
+        if (!alive()) return;
+        countLine.textContent = "";
+        listBox.replaceChildren(alertBox("Notes could not be loaded.", e.message));
+      });
+
+    return el("div", { class: "stack" },
+      pageHead("Library", "Every saved note. Search, filter by tag or source, and open a note to read its transcript."),
+      el("form", { class: "filters", role: "search", onsubmit: (e) => e.preventDefault() },
+        el("div", { class: "field" }, el("label", { for: "lib-search" }, "Search"), search),
+        el("div", { class: "field" }, el("label", { for: "lib-tag" }, "Tag"), tagSelect),
+        el("div", { class: "field" }, el("label", { for: "lib-source" }, "Source"), sourceSelect)),
+      countLine,
+      listBox);
+  }
+
+  function viewNote(id, alive) {
+    const box = el("div", { class: "stack" }, backLink(), el("p", { class: "muted" }, "Loading note."));
+    api("/api/notes/" + enc(id))
+      .then((note) => {
+        if (!alive()) return;
+        box.replaceChildren(backLink(), ...buildNote(note, alive));
+      })
+      .catch((e) => {
+        if (!alive()) return;
+        box.replaceChildren(backLink(), alertBox("This note could not be loaded.", e.message));
+      });
+    return box;
+  }
+
+  function buildNote(note, alive) {
+    const src = SOURCE_LABEL[note.source] ? note.source : "note";
+    const link = safeExternalHref(note.url);
+    return [
+      el("header", { class: "note-head" },
+        el("img", { class: "source-art", src: SOURCE_ICON[src], alt: "", width: "48", height: "48" }),
+        el("div", null,
+          el("p", { class: "muted" }, SOURCE_LABEL[src]),
+          el("h1", { tabindex: "-1" }, note.title || note.id))),
+      link
+        ? el("div", { class: "actions" }, el("a", { class: "btn", href: link, target: "_blank", rel: "noopener noreferrer" }, "Open original"))
+        : el("p", { class: "muted" }, "No source link is saved for this note."),
+      tagEditor(note, alive),
+      el("section", { class: "note-section", "aria-labelledby": "text-heading" },
+        el("h2", { id: "text-heading" }, "Notes"),
+        note.text ? paragraphBlock(note.text) : el("p", { class: "muted" }, "No text is saved for this note.")),
+      transcriptSection(note.transcript)
+    ];
+  }
+
+  function tagEditor(note, alive) {
+    const original = Array.isArray(note.tags) ? note.tags.slice() : [];
+    let draft = original.slice();
+    const list = el("ul", { class: "tag-list", "aria-label": "Tags on this note" });
+    const msg = el("div", { class: "decision-msg", "aria-live": "polite" });
+    const input = el("input", { type: "text", id: "new-tag", maxlength: "40", autocomplete: "off", "aria-describedby": "tag-hint" });
+    const propose = el("button", { type: "button", class: "btn btn-primary" }, "Propose change");
+
+    function showMsg(node) {
+      msg.replaceChildren(node || "");
+    }
+
+    function paint() {
+      list.replaceChildren(...(draft.length
+        ? draft.map((t) => el("li", { class: "tag" }, t,
+          el("button", {
+            type: "button",
+            class: "tag-remove",
+            "aria-label": "Remove tag " + t,
+            onclick: () => {
+              draft = draft.filter((x) => x !== t);
+              paint();
+            }
+          }, "Remove")))
+        : [el("li", { class: "muted" }, "No tags yet.")]));
+      propose.disabled = sameTags(draft, original);
+    }
+
+    const addForm = el("form", {
+      class: "tag-add",
+      onsubmit: (e) => {
+        e.preventDefault();
+        const t = normalizeTag(input.value);
+        if (!t) {
+          showMsg(el("p", { class: "muted" }, "Type a tag first."));
+          input.focus();
+          return;
+        }
+        if (draft.includes(t)) {
+          showMsg(el("p", { class: "muted" }, "That tag is already on this note."));
+          return;
+        }
+        draft = [...draft, t];
+        input.value = "";
+        showMsg(null);
+        paint();
+        input.focus();
+      }
+    },
+      el("div", { class: "field" }, el("label", { for: "new-tag" }, "Add a tag"), input),
+      el("button", { type: "submit", class: "btn" }, "Add tag"));
+
+    propose.addEventListener("click", async () => {
+      propose.disabled = true;
+      showMsg(null);
+      try {
+        const r = await api("/api/tags", { method: "POST", body: { note_id: note.id, tags: draft } });
+        if (r.status === "approval") {
+          openApproval(r);
+          showMsg(el("p", { class: "muted" }, "Proposed. The change waits in Approvals until you approve it."));
+          refreshPending();
+        } else if (r.status === "error") {
+          showMsg(alertBox("The change was not proposed.", r.error || "The run ended with an error."));
+        } else {
+          state.notes = null;
+          showMsg(el("p", { class: "muted" }, "Saved."));
+        }
+      } catch (e) {
+        if (alive()) showMsg(alertBox("The change was not proposed.", e.message));
+      } finally {
+        propose.disabled = sameTags(draft, original);
+      }
+    });
+
+    paint();
+
+    return el("section", { class: "note-section", "aria-labelledby": "tags-heading" },
+      el("h2", { id: "tags-heading" }, "Tags"),
+      el("p", { id: "tag-hint", class: "hint" },
+        "Proposing a change does not write it. The change waits in Approvals until you approve it."),
+      list,
+      addForm,
+      el("div", { class: "actions" }, propose),
+      msg);
+  }
+
+  function transcriptSection(transcript) {
+    if (!transcript || !String(transcript).trim()) {
+      return el("section", { class: "note-section", "aria-labelledby": "transcript-heading" },
+        el("h2", { id: "transcript-heading" }, "Transcript"),
+        el("p", { class: "muted" }, "No transcript for this note."));
+    }
+    const findInput = el("input", { type: "search", id: "find-input", autocomplete: "off", placeholder: "Word or phrase" });
+    const countLine = el("p", { id: "find-count", class: "muted", "aria-live": "polite" });
+    const body = el("div", { class: "reading" });
+    let hits = [];
+    let current = 0;
+
+    function paint() {
+      const q = findInput.value.trim().toLowerCase();
+      hits = [];
+      const nodes = [];
+      for (const para of String(transcript).split(/\n+/).filter((p) => p.trim())) {
+        const p = el("p");
+        if (!q) {
+          p.append(text(para));
+        } else {
+          const lower = para.toLowerCase();
+          let pos = 0;
+          let idx;
+          while ((idx = lower.indexOf(q, pos)) !== -1) {
+            if (idx > pos) p.append(text(para.slice(pos, idx)));
+            const mark = el("mark", { class: "hit" }, para.slice(idx, idx + q.length));
+            hits.push(mark);
+            p.append(mark);
+            pos = idx + q.length;
+          }
+          if (pos < para.length) p.append(text(para.slice(pos)));
+        }
+        nodes.push(p);
+      }
+      body.replaceChildren(...nodes);
+      if (!q) {
+        countLine.textContent = "";
+        return;
+      }
+      if (!hits.length) {
+        countLine.textContent = "No matches.";
+        return;
+      }
+      current = Math.min(current, hits.length - 1);
+      hits.forEach((m, i) => m.classList.toggle("current", i === current));
+      countLine.textContent = (current + 1) + " of " + hits.length + (hits.length === 1 ? " match." : " matches.");
+    }
+
+    function scrollToCurrent() {
+      if (hits.length) hits[current].scrollIntoView({ block: "center" });
+    }
+
+    function step(d) {
+      if (!hits.length) return;
+      current = (current + d + hits.length) % hits.length;
+      paint();
+      scrollToCurrent();
+    }
+
+    findInput.addEventListener("input", () => {
+      current = 0;
+      paint();
+      scrollToCurrent();
+    });
+
+    paint();
+
+    return el("section", { class: "note-section", "aria-labelledby": "transcript-heading" },
+      el("h2", { id: "transcript-heading" }, "Transcript"),
+      el("form", {
+        class: "find-row",
+        role: "search",
+        onsubmit: (e) => {
+          e.preventDefault();
+          step(1);
+        }
+      },
+        el("div", { class: "field" }, el("label", { for: "find-input" }, "Find in transcript"), findInput),
+        el("button", { type: "button", class: "btn", onclick: () => step(-1) }, "Previous match"),
+        el("button", { type: "button", class: "btn", onclick: () => step(1) }, "Next match")),
+      countLine,
+      body);
+  }
+
+  // ---------- Add video ----------
+
+  function viewAdd(alive) {
+    const urls = el("textarea", {
+      id: "urls",
+      rows: "4",
+      spellcheck: "false",
+      placeholder: "https://youtu.be/VIDEO_ID",
+      "aria-describedby": "urls-hint"
+    });
+    const submit = el("button", { type: "submit", class: "btn btn-primary" }, "Add to queue");
+    const msgBox = el("div", { "aria-live": "polite" });
+    const jobsBox = el("div", { class: "stack" }, el("p", { class: "muted" }, "Loading jobs."));
+    state.jobsBox = jobsBox;
+
+    const form = el("form", {
+      class: "stack",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const list = [...new Set(urls.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))];
+        if (!list.length) {
+          msgBox.replaceChildren(alertBox("No links to add.", "Paste at least one YouTube or Instagram link."));
+          return;
+        }
+        submit.disabled = true;
+        msgBox.replaceChildren();
+        try {
+          const d = await api("/api/ingest", { method: "POST", body: { urls: list } });
+          const n = Array.isArray(d.jobs) ? d.jobs.length : list.length;
+          urls.value = "";
+          if (alive()) msgBox.replaceChildren(el("p", { class: "muted" }, "Added " + n + (n === 1 ? " link" : " links") + " to the queue."));
+          refreshJobs();
+        } catch (err) {
+          if (alive()) msgBox.replaceChildren(alertBox("The links were not added.", err.message));
+        } finally {
+          submit.disabled = false;
+        }
+      }
+    },
+      el("div", { class: "field" },
+        el("label", { for: "urls" }, "Video links"),
+        urls,
+        el("p", { id: "urls-hint", class: "hint" },
+          "One link per line. YouTube and Instagram links only. Playlists are not downloaded.")),
+      el("div", { class: "actions" }, submit),
+      msgBox);
+
+    refreshJobs();
+
+    return el("div", { class: "stack" },
+      pageHead("Add video", "Paste one or more links. Each video is downloaded and transcribed on this computer, then saved as a note."),
+      form,
+      el("section", { class: "stack", "aria-labelledby": "jobs-heading" },
+        el("h2", { id: "jobs-heading" }, "Jobs"),
+        jobsBox));
+  }
+
+  // ---------- Approvals ----------
+
+  function viewApprovals() {
+    const box = el("div", { class: "stack" });
+    state.pendingBox = box;
+    paintPending();
+    refreshPending();
+    return el("div", { class: "stack" },
+      pageHead("Approvals", "Tag changes wait here until you approve or reject them. Nothing is written before you choose Approve."),
+      box);
+  }
+
+  // ---------- Activity ----------
+
+  function eventType(e) {
+    return String(e.event || e.type || e.kind || "event");
+  }
+
+  function eventTime(e) {
+    const raw = e.timestamp || e.ts || e.time;
+    if (!raw) return "";
+    const d = new Date(raw);
+    return isNaN(d.getTime()) ? String(raw) : d.toLocaleString();
+  }
+
+  function eventSummary(e) {
+    for (const k of ["question", "tool", "decision", "message", "error", "answer"]) {
+      if (typeof e[k] === "string" && e[k]) {
+        return e[k].length > 160 ? e[k].slice(0, 157) + "..." : e[k];
+      }
+    }
+    return "";
+  }
+
+  function eventItem(e) {
+    const summary = eventSummary(e);
+    return el("li", null, el("details", { class: "event" },
+      el("summary", null,
+        el("span", { class: "event-type" }, eventType(e)),
+        el("span", { class: "event-time" }, eventTime(e)),
+        summary ? el("span", { class: "event-text" }, summary) : null),
+      el("pre", { class: "event-json" }, JSON.stringify(e, null, 2))));
+  }
+
+  function viewActivity() {
+    let events = [];
+    const select = el("select", { id: "event-filter" }, el("option", { value: "all" }, "All events"));
+    const countLine = el("p", { class: "muted", "aria-live": "polite" });
+    const listBox = el("div", { class: "stack" }, el("p", { class: "muted" }, "Loading activity."));
+
+    function fillTypes() {
+      const prev = select.value;
+      const types = [...new Set(events.map(eventType))].sort();
+      select.replaceChildren(el("option", { value: "all" }, "All events"), ...types.map((t) => el("option", { value: t }, t)));
+      select.value = types.includes(prev) ? prev : "all";
+    }
+
+    function draw() {
+      const want = select.value;
+      const shown = events.filter((e) => want === "all" || eventType(e) === want);
+      countLine.textContent = "Showing " + shown.length + " of " + events.length + " events, newest first.";
+      if (!events.length) {
+        listBox.replaceChildren(emptyState("empty-activity.svg", "No activity yet",
+          "Ask a question or propose a tag change. Each step is logged here."));
+      } else {
+        listBox.replaceChildren(el("ol", { class: "events" }, shown.map(eventItem)));
+      }
+    }
+
+    async function load() {
+      try {
+        const d = await api("/api/audit?limit=100");
+        events = Array.isArray(d.events) ? d.events : [];
+        fillTypes();
+        draw();
+      } catch (e) {
+        listBox.replaceChildren(alertBox("The activity log could not be loaded.", e.message));
+      }
+    }
+
+    select.addEventListener("change", draw);
+    load();
+
+    return el("div", { class: "stack" },
+      pageHead("Activity", "Every request, tool call, approval and answer, newest first. Open an entry to see its full record."),
+      el("div", { class: "toolbar" },
+        el("div", { class: "field" }, el("label", { for: "event-filter" }, "Event type"), select),
+        el("button", { type: "button", class: "btn", onclick: load }, "Refresh")),
+      countLine,
+      listBox);
+  }
+
+  // ---------- Routing ----------
+
+  const VIEWS = { ask: viewAsk, library: viewLibrary, add: viewAdd, approvals: viewApprovals, activity: viewActivity };
+
+  function setCurrent(key) {
+    document.querySelectorAll("[data-route]").forEach((a) => {
+      if (a.dataset.route === key) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  }
+
+  function route() {
+    const seq = ++state.routeSeq;
+    const alive = () => seq === state.routeSeq;
+    const [name, arg] = parseHash();
+    const key = Object.prototype.hasOwnProperty.call(VIEWS, name) ? name : "ask";
+    const node = name === "library" && arg ? viewNote(arg, alive) : VIEWS[key](alive);
+    node.classList.add("view");
+    $("#view").replaceChildren(node);
+    setCurrent(name === "library" ? "library" : key);
+    document.title = (name === "library" && arg ? "Note" : TITLES[key]) + " | Reading room";
+    const h1 = node.querySelector("h1");
+    if (h1) h1.focus();
+  }
+
+  // ---------- Boot ----------
+
+  function boot() {
+    const stored = readTheme();
+    if (stored) document.documentElement.setAttribute("data-theme", stored);
+    updateThemeButton();
+
+    $("#theme-toggle").addEventListener("click", () => {
+      const next = effectiveTheme() === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      saveTheme(next);
+      updateThemeButton();
+    });
+    if (window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      if (mq.addEventListener) mq.addEventListener("change", updateThemeButton);
+    }
+
+    $("#dialog-close").addEventListener("click", () => $("#approval-dialog").close());
+
+    window.addEventListener("hashchange", route);
+    if (!location.hash) history.replaceState(null, "", "#/ask");
+    route();
+
+    refreshStatus();
+    refreshPending();
+    setInterval(refreshStatus, STATUS_MS);
+    setInterval(refreshPending, PENDING_MS);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
