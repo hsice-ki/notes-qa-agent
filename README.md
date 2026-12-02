@@ -197,7 +197,7 @@ With no names, it checks the four models listed in the script. It prints each re
 
 ## Evals
 
-Eval cases are in `evals/cases.jsonl`. Each case has a question, the note ID the answer must cite, and short facts the answer must contain. A case passes when the right note is cited, that note was read in the run, and every fact appears in the answer (case-insensitive). The pass threshold is 80%.
+Eval cases are in `evals/cases.jsonl`. Each case has a question, the note ID the answer must cite, and short facts the answer must contain. A case passes when the right note is cited, that note was read in the run, and every fact appears in the answer (case-insensitive; thousands separators are ignored, so `6,200` matches `6200`). The pass threshold is 80%.
 
 ```
 uv run python evals/run_evals.py                  # real model from MODEL_NAME, via LMSTUDIO_BASE_URL
@@ -221,6 +221,6 @@ CI runs `--fake` only. A green CI run checks that the tests and the scorer work.
 
 - Notion is read only, and its inbox layout is not confirmed yet (see Sync the Notion inbox).
 - Notes are not created from Notion pages on their own; `sync-notion` must be run by hand.
-- The checkpoint file stores the question exactly as typed. Redaction runs after the question is first saved, so the raw question is in `checkpoints.sqlite`. The audit log and the model only see the redacted version. Treat the data volume as sensitive.
+- The question is redacted before it is saved, logged or sent to the model. `checkpoints.sqlite` files written before this change can still hold questions as typed. Treat the data volume as sensitive.
 - Redaction covers emails, phone numbers and API-key patterns. It does not cover every kind of personal data.
 - The model must support tool calling. A model that does not will stop the run with a logged error.

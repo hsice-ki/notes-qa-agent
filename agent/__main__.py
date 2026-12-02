@@ -11,7 +11,7 @@ from openai import OpenAI
 
 from agent import audit, tools
 from agent.config import Settings, load_settings
-from agent.graph import build_graph
+from agent.graph import build_graph, start_input
 from agent.ingest import ingest
 
 
@@ -73,7 +73,7 @@ def cmd_ask(settings: Settings, question: str) -> int:
     conn, saver = open_checkpointer(settings)
     try:
         graph = build_graph(settings, make_client(settings), saver)
-        return drive(graph, config, thread_id, {"question": question})
+        return drive(graph, config, thread_id, start_input(question))
     finally:
         conn.close()
 

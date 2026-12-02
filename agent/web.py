@@ -21,7 +21,7 @@ from langgraph.types import Command
 from agent import audit
 from agent.__main__ import make_client, open_checkpointer
 from agent.config import Settings
-from agent.graph import build_graph
+from agent.graph import build_graph, start_input
 from agent.ingest import ingest, validate_url
 from agent.nodes import WRITE_TOOL
 from agent.redact import redact
@@ -186,7 +186,7 @@ class App:
     def ask(self, question: str) -> dict:
         thread_id = str(uuid.uuid4())
         with self.lock, self._graph(self.client) as graph:
-            result = graph.invoke({"question": question}, {"configurable": {"thread_id": thread_id}})
+            result = graph.invoke(start_input(question), {"configurable": {"thread_id": thread_id}})
         return self._from_invoke(thread_id, result)
 
     def decide(self, thread_id: str, decision: str) -> dict:
@@ -209,7 +209,7 @@ class App:
         thread_id = str(uuid.uuid4())
         question = _tag_question(note_id, tags)
         with self.lock, self._graph(_TagProposal(note_id, tags)) as graph:
-            result = graph.invoke({"question": question}, {"configurable": {"thread_id": thread_id}})
+            result = graph.invoke(start_input(question), {"configurable": {"thread_id": thread_id}})
         return self._from_invoke(thread_id, result)
 
     def pending(self) -> dict:

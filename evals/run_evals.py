@@ -27,7 +27,7 @@ from langgraph.types import Command  # noqa: E402
 
 from agent.__main__ import make_client, open_checkpointer  # noqa: E402
 from agent.config import load_settings  # noqa: E402
-from agent.graph import build_graph  # noqa: E402
+from agent.graph import build_graph, start_input  # noqa: E402
 
 CASES_PATH = Path(__file__).resolve().parent / "cases.jsonl"
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
@@ -40,6 +40,12 @@ def load_cases(path: Path = CASES_PATH) -> list[dict]:
     return [json.loads(line) for line in lines if line.strip()]
 
 
+def _plain_numbers(text: str) -> str:
+    """"6,200" becomes "6200". Only well formed thousands groups change; lists like "1, 2" do not."""
+    return re.sub(r"(?<!\d)(?<!\d[.,])\d{1,3}(?:,\d{3})+(?!,?\d)",
+                  lambda m: m.group().replace(",", ""), text)
+
+
 def score(case: dict, answer: str, sources: list[str], error: str) -> list[str]:
     """Return why the case failed. An empty list means it passed."""
     reasons = []
@@ -47,9 +53,9 @@ def score(case: dict, answer: str, sources: list[str], error: str) -> list[str]:
         reasons.append(f"error: {error}")
     if case["expected_note_id"] not in sources:
         reasons.append(f"expected note not cited and fetched: {case['expected_note_id']}")
-    lowered = answer.lower()
+    lowered = _plain_numbers(answer.lower())
     for fact in case["key_facts"]:
-        if fact.lower() not in lowered:
+        if _plain_numbers(fact.lower()) not in lowered:
             reasons.append(f"missing key fact: {fact}")
     return reasons
 
@@ -103,7 +109,7 @@ def run_case(case: dict, client, settings) -> dict:
         try:
             graph = build_graph(case_settings, client, saver)
             config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-            state = graph.invoke({"question": case["question"]}, config)
+            state = graph.invoke(start_input(case["question"]), config)
             while state.get("__interrupt__"):  # the owner said no to any proposed write
                 state = graph.invoke(Command(resume="no"), config)
             answer, sources, error = state["answer"], state["sources"], state["error"]

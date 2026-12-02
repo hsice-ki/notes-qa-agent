@@ -384,3 +384,14 @@ def test_preview_skips_import_header_lines():
 
     lines = ["Source: https://youtu.be/x", "Uploader: Someone", "", "Real text"]
     assert _preview(chr(10).join(lines)) == "Real text"
+
+
+def test_question_is_redacted_before_it_reaches_the_checkpoint(started, monkeypatch):
+    import agent.web as web
+
+    seen = []
+    real = web.start_input
+    monkeypatch.setattr(web, "start_input", lambda q: seen.append(real(q)) or seen[-1])
+    app, port = started()
+    api(port, "POST", "/api/ask", {"question": "mail someone@example.com about bread"})
+    assert seen == [{"question": "mail [EMAIL] about bread"}]
