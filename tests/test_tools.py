@@ -141,3 +141,14 @@ def test_failed_replace_leaves_file_unchanged_and_no_temp_files(tmp_path, monkey
         tools.update_note_tags(path, "n1", ["new"])
     assert path.read_bytes() == before
     assert sorted(p.name for p in tmp_path.iterdir()) == ["notes.json"]
+
+
+def test_get_note_ends_with_transcript_hint_only_when_there_is_a_transcript(tmp_path):
+    path = write_notes(tmp_path, [
+        note("v1", "Video", ["youtube"], "Short description.", transcript="Full talk."),
+        note("p1", "Plain", [], "No video here.", transcript=""),
+    ])
+    with_transcript = tools.get_note(path, "v1")
+    assert with_transcript.splitlines()[-1] == tools.TRANSCRIPT_HINT.format(note_id="v1")
+    assert "get_transcript" in with_transcript.splitlines()[-1]
+    assert "transcript" not in tools.get_note(path, "p1").lower()

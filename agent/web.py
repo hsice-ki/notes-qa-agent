@@ -98,9 +98,15 @@ def _notes(settings: Settings) -> list[dict]:
 
 def _source_of(note: dict) -> str:
     for tag in note.get("tags", []):
-        if tag in ("youtube", "instagram"):
+        if tag in ("youtube", "instagram", "notion"):
             return tag
     return "note"
+
+
+def _preview(text: str) -> str:
+    # Imported notes start with Source and Uploader lines; a preview shows what follows them.
+    lines = [line for line in text.splitlines() if not line.startswith(("Source: ", "Uploader:"))]
+    return " ".join(" ".join(lines).split())[:180]
 
 
 class _TagProposal:
@@ -293,7 +299,7 @@ class App:
         return {"notes": [
             {"id": n["id"], "title": n["title"], "tags": n["tags"], "source": _source_of(n),
              "has_transcript": bool(n.get("transcript", "").strip()),
-             "preview": " ".join(n["text"].split())[:180]}
+             "preview": _preview(n["text"])}
             for n in _notes(self.settings)
         ]}
 
