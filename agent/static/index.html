@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Reading room</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <noscript><p class="noscript">This page needs JavaScript to work.</p></noscript>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="#/ask">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M9 4.5h15.5a2.5 2.5 0 0 1 2.5 2.5v19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <rect x="4" y="8" width="18" height="20" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path d="M9.5 14h9M9.5 18.5h9M9.5 23h5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path class="ribbon" d="M16.5 8v8.5l-2.25-1.8-2.25 1.8V8z"/>
+        </svg>
+        <span>Reading room</span>
+      </a>
+      <nav aria-label="Main">
+        <ul class="nav-list">
+          <li><a href="#/ask" data-route="ask">Ask</a></li>
+          <li><a href="#/library" data-route="library">Library</a></li>
+          <li><a href="#/add" data-route="add">Add video</a></li>
+          <li><a href="#/approvals" data-route="approvals"><span>Approvals</span><span class="count" data-approval-count hidden>0</span></a></li>
+          <li><a href="#/activity" data-route="activity">Activity</a></li>
+        </ul>
+      </nav>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="model-status">
+          <span id="model-name">Model: checking</span>
+          <span id="notes-count"></span>
+          <span id="server-state" class="server-state">Checking model server</span>
+        </div>
+        <button type="button" class="btn btn-ghost" id="theme-toggle">Use dark theme</button>
+      </header>
+
+      <main id="main" class="main" tabindex="-1">
+        <div id="view"></div>
+      </main>
+    </div>
+  </div>
+
+  <nav class="bottom-nav" aria-label="Main">
+    <ul>
+      <li><a href="#/ask" data-route="ask">Ask</a></li>
+      <li><a href="#/library" data-route="library">Library</a></li>
+      <li><a href="#/add" data-route="add">Add video</a></li>
+      <li><a href="#/approvals" data-route="approvals"><span>Approvals</span><span class="count" data-approval-count hidden>0</span></a></li>
+      <li><a href="#/activity" data-route="activity">Activity</a></li>
+    </ul>
+  </nav>
+
+  <div id="announcer" class="visually-hidden" aria-live="polite"></div>
+
+  <dialog id="approval-dialog" aria-labelledby="approval-title">
+    <div class="dialog-inner">
+      <h2 id="approval-title">Review tag change</h2>
+      <p class="muted">Nothing is written until you choose Approve. Keep pending leaves the change waiting in Approvals.</p>
+      <div id="approval-body"></div>
+      <div class="actions">
+        <button type="button" class="btn" id="dialog-close">Keep pending</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
