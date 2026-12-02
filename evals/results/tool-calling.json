@@ -1,0 +1,22 @@
+{
+  "google/gemma-4-12b-qat": {
+    "chat": true,
+    "tool_call": true,
+    "detail": "Function(arguments='{\"query\":\"sourdough\"}', name='search_notes')"
+  },
+  "spark-x2.6-1.7b": {
+    "chat": true,
+    "tool_call": true,
+    "detail": "Function(arguments='{\"query\":\"sourdough\"}', name='search_notes')"
+  },
+  "minicpm5-2b": {
+    "chat": true,
+    "tool_call": true,
+    "detail": "Function(arguments='{\"query\":\"sourdough\"}', name='search_notes')"
+  },
+  "qwen3.5-0.8b": {
+    "chat": true,
+    "tool_call": true,
+    "detail": "Function(arguments='{\"query\":\"sourdough\"}', name='search_notes')"
+  }
+}
