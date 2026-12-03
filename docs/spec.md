@@ -16,6 +16,43 @@ The owner added a web UI, transcription, and better retrieval. Where this sectio
 
 Rules for all phases: transcripts of third-party content stay in the untracked `data/` folder. Secrets and the Notion database ID live only in `.env`; `.env.example` holds empty values. Notion is never written to. The GitHub repository stays private.
 
+## 0.1 Change on 2026-12-03: adding many links
+
+Status: approved for build on 2026-12-03.
+
+Goal: paste a block of text that contains video links and queue them all in one step.
+
+| # | Must have | Issue |
+|---|---|---|
+| 1 | Up to 50 links per submission on Add video (today 20) | #8 |
+| 2 | Pasted text is reduced to its YouTube and Instagram video links; everything else is dropped | #9 |
+
+Unchanged: only the allowed YouTube and Instagram hosts are downloaded, and no logins or cookies are used.
+
+Done when: tests cover both items, and pasting mixed text with links into the running web app queues exactly the video links.
+
+Decisions (2026-12-03):
+
+- Q1 Above 50 video links: queue the first 50 and leave the rest in the box.
+- Q2 Links that are not single videos (other sites, channels, profiles, playlists): ignore them and show how many were ignored.
+- Q3 The same video more than once in a paste, including with different tracking parameters: queue once.
+- Q4 A video already in the library: skip it with a message.
+- Q5 Links without `https://`, or with `http://`: upgrade them to `https://`.
+- Q6 The queue is saved. After a restart, unfinished jobs are still listed and run again; an interrupted job starts over.
+
+- Q7 The owner chooses the transcript source (#10): yt-dlp captions; download and transcribe with Whisper; or experimental combined, where both are compared and a local LLM writes its own transcript for maximum correctness.
+- Q8 GPU transcription for any GPU vendor is separate work (#11), after the link changes.
+
+Instagram: none of the three test reels has captions, so only Whisper can transcribe them.
+
+- Q9 Default source: captions first, Whisper if there are none. Combined runs only when picked.
+- Q10 A dropdown on Add video applies to the batch; `TRANSCRIPT_MODE` sets the default; the command line takes `--mode`.
+- Q11 A video without captions, such as a reel, uses Whisper in any mode, and the job says so.
+- Q13 Add video has a "redo saved videos" checkbox, off by default.
+
+- Q12 Combined mode: the local LM Studio model works through the transcripts piece by piece; the merged text and both originals are saved; emails, phone numbers and API keys are redacted in the merged text; a piece whose length differs too much falls back to the Whisper text.
+- Q14 Confirmed. Order of work: link changes; then captions and Whisper modes; then the combined mode on its own branch, not merged until the owner approves it; GPU support after that.
+
 ## 1. Goal
 
 Ask questions about saved notes and video transcripts in the Notion inbox, and get answers that cite the source note. The project also serves as a portfolio piece for production-style agent work: state management, governance, evaluation, and deployment.
