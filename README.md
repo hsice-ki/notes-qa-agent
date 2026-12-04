@@ -51,18 +51,28 @@ Without `--env-file`, the settings in `.env` are ignored and the defaults are us
 
 ## Add a video
 
-`ingest` saves a YouTube or Instagram video as a searchable note. It downloads the audio with `yt-dlp`, transcribes it with a local Whisper model, and writes the note to `notes.json`.
+`ingest` saves a YouTube or Instagram video as a searchable note and writes it to `notes.json`. The transcript comes from one of two sources, chosen by `TRANSCRIPT_MODE` or by `--mode`:
+
+- `captions` (the default): reads the video's own captions with `yt-dlp`, without downloading audio. It prefers uploaded captions in the video's language, then automatic captions in the language the video is spoken in. Machine translations are never used. If the video has no usable captions (Instagram reels usually have none), it falls back to Whisper and says so.
+- `whisper`: downloads the audio with `yt-dlp` and transcribes it with a local Whisper model.
+
+```
+uv run python -m agent ingest --mode captions "https://youtu.be/VIDEO_ID"
+uv run python -m agent ingest --mode whisper "https://www.instagram.com/reel/CODE/"
+```
 
 ```
 docker compose run --rm agent ingest "https://youtu.be/VIDEO_ID" "https://www.instagram.com/reel/CODE/"
 ```
 
 - Only `https` links to `youtube.com`, `youtu.be`, `instagram.com` and their `www.`/`m.` names are accepted. Playlists are not downloaded.
+- The web UI's Add video screen takes pasted text and has a "Transcript source" dropdown that applies to the whole batch. It starts on the `TRANSCRIPT_MODE` setting.
 - The web UI's Add video screen takes pasted text. It finds every single-video link in it (`/watch?v=`, `youtu.be/`, `/shorts/`, `/live/`, `/reel/`, `/reels/`, `/p/`, `/tv/`, and `instagram.com/USER/reel/`), queues up to 50 new videos per submission, and leaves the rest in the box. Channels, playlists and other sites are ignored and counted.
 - A video that is already saved is skipped, with a link to its note. Tick "Redo saved videos" to replace those notes. The note ID and tags are kept, whatever URL form was saved.
-- The first ingest downloads the Whisper model, about 1.6 GB. It is saved in the data volume, so later runs do not download it again. Use a fast connection for the first run.
+- The first Whisper transcript downloads the Whisper model, about 1.6 GB. It is saved in the data volume, so later runs do not download it again. Use a fast connection for the first run.
 - Ingesting the same link again replaces the transcript and description and keeps the note ID and tags.
-- Each link prints `note-NNN  title` on success. A failed link prints an error and the rest still run. The command exits with 1 if any link failed.
+- Each link prints `note-NNN  title` and `  transcript: <source>` on success, for example `captions (automatic)` or `whisper`. A failed link prints an error and the rest still run. The command exits with 1 if any link failed.
+- Each note header records its source on the third line, after `Uploader:`: `Transcript: captions (uploaded)`, `Transcript: captions (automatic)` or `Transcript: whisper`.
 - No cookies or logins are used, so private or login-only videos fail.
 
 ## Settings
@@ -75,6 +85,7 @@ Settings come from environment variables. In Docker, `docker-compose.yml` passes
 | `LMSTUDIO_BASE_URL` | `http://host.docker.internal:1234/v1` in Docker, `http://localhost:1234/v1` outside Docker | LM Studio address. Inside a container, `localhost` means the container, so do not use it there. |
 | `DATA_DIR` | `/app/data` in Docker, `./data` outside Docker | Where the working notes, audit log and checkpoints are written. |
 | `FIXTURES_PATH` | `/app/fixtures/notes.json` in Docker, `./fixtures/notes.json` outside Docker | Source notes file. Copied to `DATA_DIR` on first run. |
+| `TRANSCRIPT_MODE` | `captions` | Transcript source for `ingest`: `captions` (YouTube captions, Whisper if none) or `whisper` (always Whisper). Any other value stops the app with an error. |
 | `WHISPER_MODEL` | `large-v3-turbo` | Whisper model that `ingest` uses. |
 | `WHISPER_DIR` | `DATA_DIR/models` (`/app/data/models` in Docker) | Where the Whisper model is stored. |
 | `WEB_HOST` | `127.0.0.1` | Address the web UI listens on. Compose sets `0.0.0.0` inside the container only; the host port stays on `127.0.0.1`. |
@@ -131,6 +142,7 @@ A transcript longer than `TRANSCRIPT_MAX_CHARS` is not sent whole. The model's `
 
 - Requests are accepted only when the Host header is `localhost` or `127.0.0.1`, which blocks DNS rebinding. A browser `Origin` must also be local. POST bodies must be JSON, up to 64 KB (1 MB for `/api/ingest`, so large pastes work).
 - Tag changes from the UI use the same approval step as the command line. Nothing is written until you approve. Pending approvals are read from the checkpoint file, so they are still listed after a restart.
+- `POST /api/ingest` takes an optional `"mode"` (`captions` or `whisper`); without it the `TRANSCRIPT_MODE` setting is used. `GET /api/status` reports `transcript_mode`. Each job records its mode and the transcript source it used.
 - Ingest jobs run one at a time in the server. The job list is saved to `jobs.json` in the data directory. After a restart, jobs that were queued or running are run again in their original order; an interrupted job starts over. The newest 200 finished jobs are kept. A missing or corrupt `jobs.json` is treated as empty.
 - Every graph run is serialized by one lock, so two requests cannot decide the same approval.
 

@@ -6,6 +6,8 @@ x-app-env: &app-env
   # inside the container, localhost is the container itself.
   LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
   DATA_DIR: /app/data
+  # Transcript source for ingest: captions (YouTube captions, Whisper if none) or whisper (always Whisper).
+  TRANSCRIPT_MODE: ${TRANSCRIPT_MODE:-captions}
   # Whisper model for ingest. Downloaded on first ingest into the data volume, so it persists.
   WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
   WHISPER_DIR: ${WHISPER_DIR:-/app/data/models}
