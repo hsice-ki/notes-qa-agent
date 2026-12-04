@@ -365,7 +365,9 @@ class App:
                 first = n["text"].split("\n", 1)[0]
                 url = first[len("Source: "):] if first.startswith("Source: ") else None
                 return {"id": n["id"], "title": n["title"], "tags": n["tags"], "source": _source_of(n),
-                        "url": url, "text": n["text"], "transcript": n.get("transcript", "")}
+                        "url": url, "text": n["text"], "transcript": n.get("transcript", ""),
+                        "transcript_captions": n.get("transcript_captions", ""),
+                        "transcript_whisper": n.get("transcript_whisper", "")}
         raise HTTPError(404, "note not found")
 
     def audit_events(self, limit: int) -> dict:
@@ -493,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
             if mode is None:
                 mode = app.settings.transcript_mode
             elif mode not in TRANSCRIPT_MODES:
-                raise HTTPError(400, "mode must be captions or whisper")
+                raise HTTPError(400, "mode must be one of: " + ", ".join(TRANSCRIPT_MODES))
             return self._send_json(200, app.submit_ingest(text, redo, mode))
         self._send_json(200, result)
 

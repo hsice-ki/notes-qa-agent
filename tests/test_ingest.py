@@ -412,6 +412,7 @@ def info_with(**fields):
     return {"language": "en", "subtitles": {}, "automatic_captions": {}} | fields
 
 
+TIMED = [(0.0, "hello there"), (1.0, "how are you"), (4.0, "fine")]
 JSON3 = json.dumps({"events": [
     {"tStartMs": 0, "segs": [{"utf8": "hello there\n"}]},
     {"tStartMs": 1000, "segs": [{"utf8": "hello there\nhow are you\n"}]},  # rolling repeat
@@ -510,7 +511,7 @@ def test_read_captions_falls_back_to_the_next_track_and_reports_why():
     ydl = FakeYDL({"https://www.youtube.com/api/timedtext?up": OSError("HTTP Error 429"),
                     "https://www.youtube.com/api/timedtext?auto": JSON3.encode()})
     messages = []
-    assert read_captions(ydl, info, messages.append) == ("captions (automatic)", "hello there\nhow are you\nfine")
+    assert read_captions(ydl, info, messages.append) == ("captions (automatic)", TIMED)
     assert "captions (uploaded) could not be read" in messages[0]
 
 
@@ -530,9 +531,14 @@ def test_read_captions_with_no_tracks_fetches_nothing():
     assert ydl.asked == []
 
 
+def timed(text):
+    """Caption lines of `text` at one-second steps, as read_captions returns them."""
+    return [(float(i), line) for i, line in enumerate(text.split("\n"))]
+
+
 def fake_captions(text):
     def captions(url, progress=print):
-        return {"title": "A talk", "uploader": "Jane", "description": "Line one."}, ("captions (automatic)", text)
+        return {"title": "A talk", "uploader": "Jane", "description": "Line one."}, ("captions (automatic)", timed(text))
     return captions
 
 
@@ -589,7 +595,7 @@ def test_mode_defaults_to_the_setting_and_an_invalid_mode_downloads_nothing(tmp_
 
     called = []
     with pytest.raises(ValueError, match="transcript mode"):
-        ingest(settings, "https://youtu.be/abc999", mode="combined",
+        ingest(settings, "https://youtu.be/abc999", mode="bogus",
                download=lambda u, w: called.append(u), transcribe=fake_transcribe, progress=lambda m: None)
     assert called == []
 
@@ -613,7 +619,9 @@ def test_transcript_mode_setting(monkeypatch):
     monkeypatch.setenv("TRANSCRIPT_MODE", "whisper")
     assert load_settings().transcript_mode == "whisper"
     monkeypatch.setenv("TRANSCRIPT_MODE", "combined")
-    with pytest.raises(ValueError, match="TRANSCRIPT_MODE must be one of: captions, whisper"):
+    assert load_settings().transcript_mode == "combined"
+    monkeypatch.setenv("TRANSCRIPT_MODE", "bogus")
+    with pytest.raises(ValueError, match="TRANSCRIPT_MODE must be one of: captions, whisper, combined"):
         load_settings()
 
 
@@ -641,7 +649,7 @@ def test_fetch_captions_reads_info_without_downloading(monkeypatch):
 
     monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
     info, found = fetch_captions("https://youtu.be/abc123", progress=lambda m: None)
-    assert found == ("captions (automatic)", "hello there\nhow are you\nfine")
+    assert found == ("captions (automatic)", TIMED)
     assert ("extract", False) in calls
     opts = calls[0]
     assert opts["noplaylist"] is True and opts["allowed_extractors"] == ["youtube.*", "instagram.*"]
@@ -670,6 +678,6 @@ def test_cli_mode_flag_reaches_ingest_and_the_source_is_printed(tmp_path, monkey
 def test_cli_rejects_an_unknown_mode(monkeypatch, capsys):
     monkeypatch.setattr(cli, "load_settings", lambda: pytest.fail("must not load settings"))
     with pytest.raises(SystemExit) as stop:
-        cli.main(["ingest", "--mode", "combined", "https://youtu.be/abc123"])
+        cli.main(["ingest", "--mode", "bogus", "https://youtu.be/abc123"])
     assert stop.value.code == 2
     assert "invalid choice" in capsys.readouterr().err

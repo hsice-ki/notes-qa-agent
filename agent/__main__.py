@@ -135,7 +135,8 @@ def main(argv: list[str] | None = None) -> int:
     resume.add_argument("thread_id")
     add = sub.add_parser("ingest", help="save YouTube or Instagram videos as notes")
     add.add_argument("--mode", choices=TRANSCRIPT_MODES, default=None,
-                     help="captions (default: YouTube captions, Whisper if none) or whisper")
+                     help="captions (default: YouTube captions, Whisper if none), whisper, or "
+                          "combined (experimental: captions and Whisper merged by the local model)")
     add.add_argument("urls", nargs="+", metavar="url")
     web = sub.add_parser("web", help="serve the web UI on localhost")
     web.add_argument("--port", type=int, default=8000)

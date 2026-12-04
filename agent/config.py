@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TRANSCRIPT_MODES = ("captions", "whisper")  # captions: YouTube captions, Whisper if none; whisper: always
+# captions: YouTube captions, Whisper if none; whisper: always; combined (experimental): both, merged by the model
+TRANSCRIPT_MODES = ("captions", "whisper", "combined")
 
 
 @dataclass(frozen=True)

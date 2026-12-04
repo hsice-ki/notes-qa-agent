@@ -2,7 +2,8 @@
 
 Transcript source: "captions" reads the video's own captions (uploaded, else automatic in the
 original spoken language) and uses Whisper only when there are none; "whisper" always downloads
-the audio and transcribes it. Also finds the single-video links in pasted text, and tells which video a link points to so a
+the audio and transcribes it; "combined" (experimental) does both and lets the local model merge
+them, window by window. Also finds the single-video links in pasted text, and tells which video a link points to so a
 saved note is found again whatever URL form it was saved with.
 """
 
@@ -12,6 +13,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from agent import audit, merge
 from agent.config import Settings, validate_mode
 from agent.tools import add_or_replace_note
 
@@ -107,16 +109,22 @@ def caption_tracks(info: dict) -> list[tuple[str, str]]:
     return found
 
 
-def parse_json3(text: str) -> str:
-    """Caption lines from a YouTube json3 file. Rolling repeats and sound cues are removed."""
+def _seconds(value) -> float:
+    return float(value) / 1000 if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+
+
+def parse_json3_timed(text: str) -> list[tuple[float, str]]:
+    """(start seconds, caption line) from a YouTube json3 file. Rolling repeats and sound cues are removed.
+    A line keeps the start time of the event where it first appeared."""
     data = json.loads(text)
     events = data.get("events") if isinstance(data, dict) else None
     if not isinstance(events, list):
         raise ValueError("caption file has no events")
-    lines: list[str] = []
+    lines: list[tuple[float, str]] = []
     for event in events:
         if not isinstance(event, dict):
             continue
+        start = _seconds(event.get("tStartMs"))
         raw = "".join(str(seg.get("utf8", "")) for seg in event.get("segs") or [] if isinstance(seg, dict))
         continued = bool(event.get("aAppend")) and not raw.startswith("\n")  # goes on the last line
         for i, piece in enumerate(raw.split("\n")):
@@ -124,36 +132,41 @@ def parse_json3(text: str) -> str:
             if not piece:
                 continue
             if continued and i == 0 and lines:
-                lines[-1] = f"{lines[-1]} {piece}"
-            elif lines and piece == lines[-1]:
+                lines[-1] = (lines[-1][0], f"{lines[-1][1]} {piece}")
+            elif lines and piece == lines[-1][1]:
                 continue
-            elif lines and piece.startswith(lines[-1] + " "):  # rolling: the new text extends the last line
-                lines[-1] = piece
+            elif lines and piece.startswith(lines[-1][1] + " "):  # rolling: the new text extends the last line
+                lines[-1] = (lines[-1][0], piece)
             else:
-                lines.append(piece)
-    return "\n".join(lines)
+                lines.append((start, piece))
+    return lines
 
 
-def read_captions(ydl, info: dict, progress=print) -> tuple[str, str] | None:
-    """(label, transcript) from the first track that has text, or None. Failures are reported, not raised."""
+def parse_json3(text: str) -> str:
+    """Caption lines from a YouTube json3 file, one per line, without times."""
+    return "\n".join(line for _, line in parse_json3_timed(text))
+
+
+def read_captions(ydl, info: dict, progress=print) -> tuple[str, list[tuple[float, str]]] | None:
+    """(label, timed caption lines) from the first track that has text, or None. Failures are reported, not raised."""
     for label, caption_url in caption_tracks(info):
         try:
             with ydl.urlopen(caption_url) as reply:
                 raw = reply.read(MAX_CAPTION_BYTES + 1)
             if len(raw) > MAX_CAPTION_BYTES:
                 raise ValueError("file too large")
-            text = parse_json3(raw.decode("utf-8"))
+            lines = parse_json3_timed(raw.decode("utf-8"))
         except Exception as exc:  # captions are optional: any failure tries the next track, then Whisper
             progress(f"{label} could not be read: {exc}")
             continue
-        if text.strip():
-            return label, text
+        if lines:
+            return label, lines
         progress(f"{label} is empty")
     return None
 
 
-def fetch_captions(url: str, progress=print) -> tuple[dict, tuple[str, str] | None]:
-    """Video info and its captions. Downloads no audio. Returns (info, (label, transcript) or None)."""
+def fetch_captions(url: str, progress=print) -> tuple[dict, tuple[str, list[tuple[float, str]]] | None]:
+    """Video info and its captions. Downloads no audio. Returns (info, (label, timed lines) or None)."""
     import yt_dlp
 
     with yt_dlp.YoutubeDL(_base_opts()) as ydl:
@@ -161,8 +174,8 @@ def fetch_captions(url: str, progress=print) -> tuple[dict, tuple[str, str] | No
         return info, read_captions(ydl, info, progress)
 
 
-def transcribe(path: Path, settings: Settings, progress=print) -> str:
-    """Local Whisper transcript, one line per segment."""
+def transcribe_segments(path: Path, settings: Settings, progress=print) -> list[tuple[float, str]]:
+    """Local Whisper segments: (start seconds, text), in order. Empty segments are dropped."""
     from faster_whisper import WhisperModel
 
     settings.whisper_dir.mkdir(parents=True, exist_ok=True)
@@ -173,18 +186,23 @@ def transcribe(path: Path, settings: Settings, progress=print) -> str:
         download_root=str(settings.whisper_dir),
     )
     segments, info = model.transcribe(str(path), vad_filter=True)
-    lines = []
+    pieces = []
     reported = -10
     for segment in segments:
         text = segment.text.strip()
         if text:
-            lines.append(text)
+            pieces.append((float(segment.start), text))
         if info.duration:
             percent = int(min(segment.end / info.duration, 1.0) * 100)
             if percent >= reported + 10:
                 progress(f"transcribing: {percent}%")
                 reported = percent
-    return "\n".join(lines)
+    return pieces
+
+
+def transcribe(path: Path, settings: Settings, progress=print) -> str:
+    """Local Whisper transcript, one line per segment."""
+    return "\n".join(text for _, text in transcribe_segments(path, settings, progress))
 
 
 def transcript_label(text: str) -> str:
@@ -302,34 +320,65 @@ def extract_video_links(text: str) -> tuple[list[str], int]:
     return urls, ignored
 
 
+def _combined(settings: Settings, url: str, found, media: Path, transcribe_segments, client, progress):
+    """(label, transcript, originals) for combined mode. Whisper always runs. The model runs only when
+    the video has captions; without them the Whisper text is the transcript and the job says so."""
+    segments = transcribe_segments(media, settings, progress)
+    whisper_text = "\n".join(text for _, text in segments)
+    if not found:
+        audit.log(settings.audit_path, "transcript_merge", url=url, windows=0, merged=0, fallback=0,
+                  reason="no usable captions; Whisper only")
+        return "whisper", whisper_text, None
+    caption_lines = found[1]
+    if client is None:
+        from agent.__main__ import make_client  # imported here: __main__ imports this module
+
+        client = make_client(settings)
+    result = merge.merge(client, settings, caption_lines, segments, progress)
+    audit.log(settings.audit_path, "transcript_merge", url=url, windows=result.windows, merged=result.merged,
+              fallback=result.windows - result.merged, reason=result.reason)
+    originals = {"transcript_captions": "\n".join(text for _, text in caption_lines),
+                 "transcript_whisper": whisper_text}
+    label = f"combined ({result.merged} of {result.windows} windows merged)"
+    return label, result.text, originals
+
+
 def ingest(settings: Settings, url: str, *, mode: str | None = None, download=download_audio,
-           transcribe=transcribe, captions=fetch_captions, progress=print) -> str:
+           transcribe=transcribe, transcribe_segments=transcribe_segments, captions=fetch_captions,
+           client=None, progress=print) -> str:
     """Ingest one link. Returns the note id. Nothing is written if the transcript is empty.
 
-    `mode` is "captions" or "whisper"; None uses settings.transcript_mode. In captions mode a video
-    without usable captions is transcribed with Whisper instead, and progress says so.
+    `mode` is "captions", "whisper" or "combined"; None uses settings.transcript_mode. In captions and
+    combined mode a video without usable captions is transcribed with Whisper, and progress says so.
+    Combined mode asks the model through `client` (None: the configured LM Studio client).
     A video that is already saved, under any URL form, has its note replaced: the id and tags stay.
     """
     url = validate_url(url)
     mode = validate_mode(mode or settings.transcript_mode)
     source = "youtube" if urlsplit(url).hostname in YOUTUBE_HOSTS else "instagram"
     key = video_key(url)
-    label, transcript = "", ""
+    label, transcript, originals = "", "", None
     # The temp folder holds the audio until transcription finishes, then it is removed.
     with tempfile.TemporaryDirectory() as workdir:
-        if mode == "captions":
+        info, found = {}, None
+        if mode in ("captions", "combined"):
             progress("looking for captions")
             info, found = captions(url, progress)
-            if found:
-                label, transcript = found
-            else:
+            if not found:
                 progress("no usable captions; using whisper")
-        if not transcript:
-            label = "whisper"
+        if mode == "captions" and found:
+            label, lines = found
+            transcript = "\n".join(text for _, text in lines)
+        else:
             progress("downloading audio")
             media, info = download(url, Path(workdir))
             progress("transcribing")
-            transcript = transcribe(media, settings, progress)
+            if mode == "combined":
+                label, transcript, originals = _combined(settings, url, found, media, transcribe_segments,
+                                                         client, progress)
+            else:
+                label = "whisper"
+                transcript = transcribe(media, settings, progress)
     if not transcript.strip():
         raise ValueError("transcript is empty; nothing was saved")
 
@@ -344,4 +393,5 @@ def ingest(settings: Settings, url: str, *, mode: str | None = None, download=do
         text=text,
         transcript=transcript,
         tags=[source],
+        originals=originals,
     )

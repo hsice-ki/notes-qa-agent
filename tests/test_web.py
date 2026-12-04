@@ -522,7 +522,7 @@ def test_question_is_redacted_before_it_reaches_the_checkpoint(started, monkeypa
 
 def caption_reply(text):
     return lambda url, progress=print: ({"title": "A talk", "uploader": "Jane", "description": ""},
-                                        ("captions (automatic)", text))
+                                        ("captions (automatic)", [(0.0, text)]))
 
 
 def test_job_mode_is_chosen_per_request_and_defaults_to_the_setting(started, settings):
@@ -540,7 +540,7 @@ def test_job_mode_is_chosen_per_request_and_defaults_to_the_setting(started, set
     assert second["jobs"][0]["mode"] == "captions"  # TRANSCRIPT_MODE default in these settings
     wait_for_jobs(port, [second["jobs"][0]["id"]])
     assert seen == ["whisper", "captions"]
-    assert api(port, "POST", "/api/ingest", {"text": "https://youtu.be/ccc333", "mode": "combined"})[0] == 400
+    assert api(port, "POST", "/api/ingest", {"text": "https://youtu.be/ccc333", "mode": "bogus"})[0] == 400
     assert api(port, "POST", "/api/ingest", {"text": "https://youtu.be/ccc333", "mode": 1})[0] == 400
     saved = json.loads(settings.jobs_path.read_text(encoding="utf-8"))
     assert [j["mode"] for j in saved] == ["whisper", "captions"]  # saved in queue order
@@ -588,7 +588,7 @@ def test_restored_jobs_keep_their_mode_or_use_the_setting(started, settings):
          "note_id": "note-009", "error": "", "transcript": "whisper"},
         {"id": "j2", "url": "https://youtu.be/bbb222", "mode": "whisper", "status": "queued",
          "progress": "queued", "note_id": None, "error": ""},
-        {"id": "j3", "url": "https://youtu.be/ccc333", "mode": "combined", "status": "done",
+        {"id": "j3", "url": "https://youtu.be/ccc333", "mode": "bogus", "status": "done",
          "progress": "done", "note_id": "note-009", "error": ""},
     ]
     settings.jobs_path.write_text(json.dumps(saved), encoding="utf-8")
