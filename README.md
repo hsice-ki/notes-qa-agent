@@ -58,6 +58,8 @@ docker compose run --rm agent ingest "https://youtu.be/VIDEO_ID" "https://www.in
 ```
 
 - Only `https` links to `youtube.com`, `youtu.be`, `instagram.com` and their `www.`/`m.` names are accepted. Playlists are not downloaded.
+- The web UI's Add video screen takes pasted text. It finds every single-video link in it (`/watch?v=`, `youtu.be/`, `/shorts/`, `/live/`, `/reel/`, `/reels/`, `/p/`, `/tv/`, and `instagram.com/USER/reel/`), queues up to 50 new videos per submission, and leaves the rest in the box. Channels, playlists and other sites are ignored and counted.
+- A video that is already saved is skipped, with a link to its note. Tick "Redo saved videos" to replace those notes. The note ID and tags are kept, whatever URL form was saved.
 - The first ingest downloads the Whisper model, about 1.6 GB. It is saved in the data volume, so later runs do not download it again. Use a fast connection for the first run.
 - Ingesting the same link again replaces the transcript and description and keeps the note ID and tags.
 - Each link prints `note-NNN  title` on success. A failed link prints an error and the rest still run. The command exits with 1 if any link failed.
@@ -127,9 +129,9 @@ A transcript longer than `TRANSCRIPT_MAX_CHARS` is not sent whole. The model's `
 
 `docker compose up web` (or `python -m agent web`) serves the UI and its JSON API at `http://localhost:8000`.
 
-- Requests are accepted only when the Host header is `localhost` or `127.0.0.1`, which blocks DNS rebinding. A browser `Origin` must also be local. POST bodies must be JSON, up to 64 KB.
+- Requests are accepted only when the Host header is `localhost` or `127.0.0.1`, which blocks DNS rebinding. A browser `Origin` must also be local. POST bodies must be JSON, up to 64 KB (1 MB for `/api/ingest`, so large pastes work).
 - Tag changes from the UI use the same approval step as the command line. Nothing is written until you approve. Pending approvals are read from the checkpoint file, so they are still listed after a restart.
-- Ingest jobs run one at a time in the server. A job list is kept in memory, so it is empty after a restart. Notes and the audit log are not affected.
+- Ingest jobs run one at a time in the server. The job list is saved to `jobs.json` in the data directory. After a restart, jobs that were queued or running are run again in their original order; an interrupted job starts over. The newest 200 finished jobs are kept. A missing or corrupt `jobs.json` is treated as empty.
 - Every graph run is serialized by one lock, so two requests cannot decide the same approval.
 
 ## Approval and resume
@@ -172,6 +174,7 @@ Other files in the volume:
 
 - `notes.json`: the working copy of the notes. Tag changes go here, never into `fixtures/`.
 - `checkpoints.sqlite`: LangGraph checkpoints, used by `resume`.
+- `jobs.json`: the ingest job queue (see the Web UI section).
 
 ## Tests
 
