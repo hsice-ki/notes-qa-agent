@@ -15,7 +15,8 @@
     "captions (automatic)": "YouTube captions (automatic)", whisper: "Whisper" };
   const MODE_HINT = {
     captions: "Uses the video's captions when it has them. Otherwise each video is downloaded and transcribed on this computer.",
-    whisper: "Each video is downloaded and transcribed on this computer."
+    whisper: "Each video is downloaded and transcribed on this computer.",
+    combined: "Experimental. Each video is downloaded and transcribed on this computer, and the local model merges it with the captions piece by piece. Slow."
   };
   const COVER_INK = ["#2e5e50", "#9a6512", "#3e5a78", "#7a3f6e", "#8a3b2e", "#4f6b3a", "#2f4f6f"];
   const COVER_TINT = ["#dfe9e2", "#f3e6c8", "#dde6ef", "#eadbe7", "#efd9d1", "#e1ebd6", "#d9e4ee"];
@@ -514,9 +515,12 @@
     state.jobsBox.replaceChildren(...children);
   }
 
+  const ACTIVE_TRANSCRIPT = { whisper: "Transcript: Whisper", combined: "Transcript: captions and Whisper, merged by the local model",
+    captions: "Transcript: captions, Whisper if none" };
+
   function transcriptText(job) {
-    if (!job.transcript) return isActive(job) ? (job.mode === "whisper" ? "Transcript: Whisper" : "Transcript: captions, Whisper if none") : "";
-    const fellBack = job.mode === "captions" && job.transcript === "whisper";
+    if (!job.transcript) return isActive(job) ? ACTIVE_TRANSCRIPT[job.mode] || ACTIVE_TRANSCRIPT.captions : "";
+    const fellBack = job.mode !== "whisper" && job.transcript === "whisper";
     return "Transcript: " + (TRANSCRIPT_WORD[job.transcript] || job.transcript) +
       (fellBack ? " (no usable captions, so Whisper was used)" : "");
   }
@@ -853,7 +857,8 @@
           el("section", { class: "note-section", "aria-labelledby": "text-heading" },
             el("h2", { id: "text-heading" }, "Notes"),
             note.text ? paragraphBlock(note.text) : el("p", { class: "muted" }, "No text is saved for this note.")),
-          transcriptSection(note.transcript)),
+          transcriptSection(note.transcript),
+          originalsSection(note)),
         el("div", { class: "note-aside" },
           el("section", { class: "panel" },
             el("h2", null, "Source"),
@@ -948,6 +953,18 @@
       addForm,
       el("div", { class: "actions" }, propose),
       msg);
+  }
+
+  // Combined notes keep both sources as saved. Shown collapsed; text only, never HTML.
+  function originalsSection(note) {
+    const sources = [["Captions transcript (original)", note.transcript_captions],
+      ["Whisper transcript (original)", note.transcript_whisper]].filter(([, body]) => body && String(body).trim());
+    if (!sources.length) return null;
+    return el("section", { class: "note-section", "aria-labelledby": "originals-heading" },
+      el("h2", { id: "originals-heading" }, "Source transcripts"),
+      sources.map(([title, body]) => el("details", { class: "original" },
+        el("summary", null, title),
+        el("div", { class: "reading" }, String(body).split(/\n+/).filter((p) => p.trim()).map((p) => el("p", null, p))))));
   }
 
   function transcriptSection(transcript) {
@@ -1078,7 +1095,8 @@
     const modeSelect = el("select", { id: "transcript-mode", "aria-describedby": "mode-hint",
       onchange: () => { modeSelect.dataset.chosen = "1"; footHint.textContent = MODE_HINT[modeSelect.value]; } },
       el("option", { value: "captions" }, "Captions, Whisper if none (fast)"),
-      el("option", { value: "whisper" }, "Whisper (download and transcribe)"));
+      el("option", { value: "whisper" }, "Whisper (download and transcribe)"),
+      el("option", { value: "combined" }, "Combined, experimental (captions and Whisper, merged by the local model)"));
     modeSelect.value = state.transcriptMode || "captions";
     footHint.textContent = MODE_HINT[modeSelect.value];
     const submit = el("button", { type: "submit", class: "btn btn-primary" }, "Add to queue");

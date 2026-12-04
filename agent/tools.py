@@ -15,6 +15,7 @@ STOPWORDS = frozenset(
     when where which who why will with would you your""".split()
 )
 MAX_RESULTS = 10
+ORIGINAL_KEYS = ("transcript_captions", "transcript_whisper")  # combined mode: the two sources as saved
 HEAD_WEIGHT = 3  # title and tag hits
 BODY_WEIGHT = 1  # text and transcript hits
 
@@ -137,10 +138,12 @@ def update_note_tags(path: Path, note_id: str, tags: list[str]) -> str:
 
 
 def add_or_replace_note(path: Path, *, source: str, title: str, text: str,
-                        transcript: str, tags: list[str], is_same=None) -> str:
+                        transcript: str, tags: list[str], is_same=None, originals=None) -> str:
     """Add a note, or replace the one whose first text line equals `source`.
 
     `is_same(first_line)` replaces that test when given. A replaced note keeps its id and tags.
+    `originals` holds the source transcripts of a combined note. A replaced note loses any original
+    it does not get again, so a note re-ingested in another mode has no stale originals.
     Returns the note id.
     """
     path = Path(path)
@@ -151,12 +154,14 @@ def add_or_replace_note(path: Path, *, source: str, title: str, text: str,
             (n for n in notes if same(str(n.get("text", "")).split("\n", 1)[0])), None
         )
         if existing is not None:
-            existing.update(title=title, text=text, transcript=transcript)
+            for key in ORIGINAL_KEYS:
+                existing.pop(key, None)
+            existing.update(title=title, text=text, transcript=transcript, **(originals or {}))
             note_id = existing["id"]
         else:
             note_id = _next_id(notes)
             notes.append({"id": note_id, "title": title, "tags": list(tags),
-                          "text": text, "transcript": transcript})
+                          "text": text, "transcript": transcript, **(originals or {})})
         _write_atomic(path, notes)
     return note_id
 
