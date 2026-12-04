@@ -1,3 +1,4 @@
+import dataclasses
 import http.client
 import json
 import threading
@@ -84,7 +85,7 @@ def fake_download(url, workdir):
     return media, {"title": "A talk", "uploader": "Jane", "description": "Line one."}
 
 
-def _no_ingest(settings, url, *, progress=print):
+def _no_ingest(settings, url, *, mode=None, progress=print):
     raise AssertionError("ingest should not run in this test")
 
 
@@ -328,7 +329,7 @@ def wait_for_jobs(port, job_ids, timeout=10.0):
 def test_ingest_text_queues_video_links_and_ignores_the_rest(started, settings):
     seen = []
 
-    def fake_ingest(cfg, url, *, progress=print):
+    def fake_ingest(cfg, url, *, mode=None, progress=print):
         progress("transcribing")
         seen.append(url)
         return "note-003"
@@ -349,7 +350,7 @@ def test_ingest_text_queues_video_links_and_ignores_the_rest(started, settings):
 
 
 def test_ingest_failure_is_reported_as_job_error(started, settings):
-    def failing(cfg, url, *, progress=print):
+    def failing(cfg, url, *, mode=None, progress=print):
         raise RuntimeError("download failed")
 
     _, port = started(ingest_fn=failing)
@@ -359,7 +360,7 @@ def test_ingest_failure_is_reported_as_job_error(started, settings):
     assert job["status"] == "error" and job["error"] == "download failed"
 
 
-def quick_ingest(cfg, url, *, progress=print):
+def quick_ingest(cfg, url, *, mode=None, progress=print):
     return "note-009"
 
 
@@ -378,9 +379,9 @@ def test_saved_video_is_skipped_and_redo_replaces_its_note(started, settings):
                               text="Source: https://youtu.be/abc123\nUploader: \n\nold",
                               transcript="old", tags=["youtube"])
     tools.update_note_tags(settings.notes_path, "note-003", ["cooking"])
-    _, port = started(ingest_fn=lambda cfg, url, *, progress=print: ingest(
-        cfg, url, download=fake_download, transcribe=lambda p, s, progress=print: "new text",
-        progress=progress))
+    _, port = started(ingest_fn=lambda cfg, url, *, mode=None, progress=print: ingest(
+        cfg, url, mode="whisper", download=fake_download, transcribe=lambda p, s, progress=print: "new text",
+        progress=progress))  # whisper: no network for captions
 
     link = "https://www.youtube.com/watch?v=abc123&feature=share"
     _, skipped = api(port, "POST", "/api/ingest", {"text": link})
@@ -397,7 +398,7 @@ def test_saved_video_is_skipped_and_redo_replaces_its_note(started, settings):
 
 
 def test_videos_already_queued_are_skipped_and_do_not_use_up_the_limit(started, settings):
-    def stuck(cfg, url, *, progress=print):
+    def stuck(cfg, url, *, mode=None, progress=print):
         threading.Event().wait()  # the first job never finishes in this test
 
     _, port = started(ingest_fn=stuck)
@@ -421,7 +422,7 @@ def test_body_limit_for_ingest_is_1_mb(started, settings):
 
 
 def test_queue_survives_a_restart_and_runs_again_in_order(started, settings):
-    def stuck(cfg, url, *, progress=print):
+    def stuck(cfg, url, *, mode=None, progress=print):
         threading.Event().wait()  # the server stops while this job runs
 
     server, port = started(ingest_fn=stuck)
@@ -435,7 +436,7 @@ def test_queue_survives_a_restart_and_runs_again_in_order(started, settings):
 
     seen = []
 
-    def recording(cfg, url, *, progress=print):
+    def recording(cfg, url, *, mode=None, progress=print):
         seen.append(url)
         return "note-009"
 
@@ -481,7 +482,7 @@ def test_notes_and_status_views(started, settings):
     assert proxmox["has_transcript"] is True and proxmox["source"] == "note"
     assert api(port, "GET", "/api/notes/missing")[0] == 404
     _, status = api(port, "GET", "/api/status")
-    assert status == {"model": "test-model", "model_server_ok": False, "notes": 2}
+    assert status == {"model": "test-model", "model_server_ok": False, "notes": 2, "transcript_mode": "captions"}
 
 
 def test_model_server_ok_is_quick_and_false_when_down(started):
@@ -502,6 +503,8 @@ def test_preview_skips_import_header_lines():
 
     lines = ["Source: https://youtu.be/x", "Uploader: Someone", "", "Real text"]
     assert _preview(chr(10).join(lines)) == "Real text"
+    lines.insert(2, "Transcript: whisper")
+    assert _preview(chr(10).join(lines)) == "Real text"
 
 
 def test_question_is_redacted_before_it_reaches_the_checkpoint(started, monkeypatch):
@@ -513,3 +516,85 @@ def test_question_is_redacted_before_it_reaches_the_checkpoint(started, monkeypa
     app, port = started()
     api(port, "POST", "/api/ask", {"question": "mail someone@example.com about bread"})
     assert seen == [{"question": "mail [EMAIL] about bread"}]
+
+
+# ---- transcript source: captions or whisper ------------------------------
+
+def caption_reply(text):
+    return lambda url, progress=print: ({"title": "A talk", "uploader": "Jane", "description": ""},
+                                        ("captions (automatic)", text))
+
+
+def test_job_mode_is_chosen_per_request_and_defaults_to_the_setting(started, settings):
+    seen = []
+
+    def recording(cfg, url, *, mode=None, progress=print):
+        seen.append(mode)
+        return "note-009"
+
+    _, port = started(ingest_fn=recording)
+    _, first = api(port, "POST", "/api/ingest", {"text": "https://youtu.be/aaa111", "mode": "whisper"})
+    assert first["jobs"][0]["mode"] == "whisper"
+    wait_for_jobs(port, [first["jobs"][0]["id"]])
+    _, second = api(port, "POST", "/api/ingest", {"text": "https://youtu.be/bbb222"})
+    assert second["jobs"][0]["mode"] == "captions"  # TRANSCRIPT_MODE default in these settings
+    wait_for_jobs(port, [second["jobs"][0]["id"]])
+    assert seen == ["whisper", "captions"]
+    assert api(port, "POST", "/api/ingest", {"text": "https://youtu.be/ccc333", "mode": "combined"})[0] == 400
+    assert api(port, "POST", "/api/ingest", {"text": "https://youtu.be/ccc333", "mode": 1})[0] == 400
+    saved = json.loads(settings.jobs_path.read_text(encoding="utf-8"))
+    assert [j["mode"] for j in saved] == ["whisper", "captions"]  # saved in queue order
+
+
+def test_status_reports_the_transcript_mode_from_settings(started, settings):
+    _, port = started(cfg=dataclasses.replace(settings, transcript_mode="whisper"))
+    assert api(port, "GET", "/api/status")[1]["transcript_mode"] == "whisper"
+
+
+def test_captions_result_and_whisper_fallback_are_recorded_on_the_job(started, settings):
+    downloads = []
+
+    def download(url, workdir):
+        downloads.append(url)
+        return fake_download(url, workdir)
+
+    def no_captions(url, progress=print):
+        return {"title": "Reel", "uploader": "u", "description": ""}, None
+
+    def ingest_with(captions):
+        return lambda cfg, url, *, mode=None, progress=print: ingest(
+            cfg, url, mode=mode, download=download, captions=captions,
+            transcribe=lambda p, s, progress=print: "whisper words", progress=progress)
+
+    _, port = started(ingest_fn=ingest_with(caption_reply("cap one")))
+    _, created = api(port, "POST", "/api/ingest", {"text": "https://youtu.be/aaa111"})
+    job_id = created["jobs"][0]["id"]
+    job = wait_for_jobs(port, [job_id])[job_id]
+    assert job["status"] == "done" and job["transcript"] == "captions (automatic)"
+    assert downloads == []  # captions found: no audio was downloaded
+
+    _, port = started(ingest_fn=ingest_with(no_captions))
+    _, created = api(port, "POST", "/api/ingest", {"text": "https://youtu.be/bbb222"})
+    job_id = created["jobs"][0]["id"]
+    job = wait_for_jobs(port, [job_id])[job_id]
+    assert job["status"] == "done" and job["mode"] == "captions" and job["transcript"] == "whisper"
+    assert downloads == ["https://www.youtube.com/watch?v=bbb222"]
+
+
+def test_restored_jobs_keep_their_mode_or_use_the_setting(started, settings):
+    settings.jobs_path.parent.mkdir(parents=True, exist_ok=True)
+    saved = [
+        {"id": "j1", "url": "https://youtu.be/aaa111", "status": "done", "progress": "done",
+         "note_id": "note-009", "error": "", "transcript": "whisper"},
+        {"id": "j2", "url": "https://youtu.be/bbb222", "mode": "whisper", "status": "queued",
+         "progress": "queued", "note_id": None, "error": ""},
+        {"id": "j3", "url": "https://youtu.be/ccc333", "mode": "combined", "status": "done",
+         "progress": "done", "note_id": "note-009", "error": ""},
+    ]
+    settings.jobs_path.write_text(json.dumps(saved), encoding="utf-8")
+    _, port = started(ingest_fn=quick_ingest)
+    assert wait_for_jobs(port, ["j2"])["j2"]["status"] == "done"
+    listing = {j["id"]: j for j in api(port, "GET", "/api/jobs")[1]["jobs"]}
+    assert listing["j1"]["mode"] == "captions" and listing["j1"]["transcript"] == "whisper"
+    assert listing["j2"]["mode"] == "whisper"  # saved mode is kept when the job runs again
+    assert listing["j3"]["mode"] == "captions"  # not a known mode: the setting is used
