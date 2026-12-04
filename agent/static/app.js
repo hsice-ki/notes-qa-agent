@@ -11,6 +11,12 @@
   const SOURCE_ICON = { youtube: "icon-youtube.svg", instagram: "icon-instagram.svg", note: "icon-note.svg" };
   const STATE_WORD = { done: "Answered", approval: "Waiting for approval", error: "Failed" };
   const JOB_WORD = { queued: "Queued", running: "Running", done: "Done", error: "Failed" };
+  const TRANSCRIPT_WORD = { "captions (uploaded)": "YouTube captions (uploaded)",
+    "captions (automatic)": "YouTube captions (automatic)", whisper: "Whisper" };
+  const MODE_HINT = {
+    captions: "Uses the video's captions when it has them. Otherwise each video is downloaded and transcribed on this computer.",
+    whisper: "Each video is downloaded and transcribed on this computer."
+  };
   const COVER_INK = ["#2e5e50", "#9a6512", "#3e5a78", "#7a3f6e", "#8a3b2e", "#4f6b3a", "#2f4f6f"];
   const COVER_TINT = ["#dfe9e2", "#f3e6c8", "#dde6ef", "#eadbe7", "#efd9d1", "#e1ebd6", "#d9e4ee"];
   const EXAMPLES = [
@@ -341,6 +347,9 @@
     const server = $("#server-state");
     try {
       const s = await api("/api/status");
+      state.transcriptMode = s.transcript_mode;
+      const modeSelect = $("#transcript-mode");
+      if (modeSelect && !modeSelect.dataset.chosen) modeSelect.value = s.transcript_mode;
       $("#model-name").textContent = "Model: " + s.model;
       $("#notes-count").textContent = s.notes + (s.notes === 1 ? " note saved" : " notes saved");
       server.querySelector(".label").textContent = s.model_server_ok ? "Model server running" : "Model server not reachable";
@@ -505,6 +514,13 @@
     state.jobsBox.replaceChildren(...children);
   }
 
+  function transcriptText(job) {
+    if (!job.transcript) return isActive(job) ? (job.mode === "whisper" ? "Transcript: Whisper" : "Transcript: captions, Whisper if none") : "";
+    const fellBack = job.mode === "captions" && job.transcript === "whisper";
+    return "Transcript: " + (TRANSCRIPT_WORD[job.transcript] || job.transcript) +
+      (fellBack ? " (no usable captions, so Whisper was used)" : "");
+  }
+
   function jobItem(job) {
     const src = sourceFromUrl(job.url);
     const children = [
@@ -514,6 +530,8 @@
           el("p", { class: "job-url-text" }, job.url),
           el("p", { class: "job-status" }, JOB_WORD[job.status] || job.status)))
     ];
+    const sourceLine = transcriptText(job);
+    if (sourceLine) children.push(el("p", { class: "muted" }, sourceLine));
     if (isActive(job)) {
       children.push(el("progress", { "aria-label": "Job progress" }));
       if (job.progress) children.push(el("p", { class: "muted" }, job.progress));
@@ -1056,6 +1074,13 @@
       "aria-describedby": "urls-hint"
     });
     const redo = el("input", { type: "checkbox", id: "redo" });
+    const footHint = el("span", { class: "hint" }, MODE_HINT.captions);
+    const modeSelect = el("select", { id: "transcript-mode", "aria-describedby": "mode-hint",
+      onchange: () => { modeSelect.dataset.chosen = "1"; footHint.textContent = MODE_HINT[modeSelect.value]; } },
+      el("option", { value: "captions" }, "Captions, Whisper if none (fast)"),
+      el("option", { value: "whisper" }, "Whisper (download and transcribe)"));
+    modeSelect.value = state.transcriptMode || "captions";
+    footHint.textContent = MODE_HINT[modeSelect.value];
     const submit = el("button", { type: "submit", class: "btn btn-primary" }, "Add to queue");
     const msgBox = el("div", { "aria-live": "polite" });
     const jobsBox = el("div", { class: "stack" }, el("p", { class: "muted" }, "Loading jobs."));
@@ -1072,7 +1097,8 @@
         submit.disabled = true;
         msgBox.replaceChildren();
         try {
-          const d = await api("/api/ingest", { method: "POST", body: { text: urls.value, redo: redo.checked } });
+          const d = await api("/api/ingest", { method: "POST",
+            body: { text: urls.value, redo: redo.checked, mode: modeSelect.value } });
           const remaining = Array.isArray(d.remaining) ? d.remaining : [];
           urls.value = remaining.join("\n");
           if (alive()) msgBox.replaceChildren(ingestSummary(d));
@@ -1090,7 +1116,9 @@
         el("p", { id: "urls-hint", class: "hint" },
           "Paste any text. Each YouTube or Instagram video link in it is found, including links with tracking parameters. Up to 50 new videos are queued at a time; the rest stay in the box. Channels, playlists and other sites are ignored.")),
       el("label", { class: "redo-toggle" }, redo, " Redo saved videos (replace their notes)"),
-      el("div", { class: "composer-foot" }, el("span", { class: "hint" }, "Each video is downloaded and transcribed on this computer."), submit),
+      el("div", { class: "field" }, el("label", { for: "transcript-mode" }, "Transcript source"), modeSelect),
+      el("p", { id: "mode-hint", class: "hint" }, "Applies to every video in this batch."),
+      el("div", { class: "composer-foot" }, footHint, submit),
       msgBox);
 
     refreshJobs();

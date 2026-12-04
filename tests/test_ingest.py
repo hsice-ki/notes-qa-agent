@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import os
 import time
@@ -7,8 +8,20 @@ import pytest
 
 from agent import __main__ as cli
 from agent import tools
-from agent.config import Settings
-from agent.ingest import extract_video_links, ingest, saved_video_notes, validate_url, video_key
+from agent.config import Settings, load_settings
+from agent.ingest import (
+    caption_tracks,
+    extract_video_links,
+    fetch_captions,
+    ingest,
+    parse_json3,
+    read_captions,
+    saved_transcript_label,
+    saved_video_notes,
+    transcript_label,
+    validate_url,
+    video_key,
+)
 
 FIXTURE = [{"id": "note-001", "title": "Seed", "tags": ["seed"], "text": "Seed note.",
             "transcript": ""}]
@@ -18,8 +31,10 @@ def make_settings(tmp_path: Path) -> Settings:
     fixtures = tmp_path / "fixtures.json"
     fixtures.write_text(json.dumps(FIXTURE), encoding="utf-8")
     data = tmp_path / "data"
+    # whisper by default, so the older tests never reach for captions over the network
     return Settings(model="m", base_url="http://localhost:1234/v1", data_dir=data,
-                    fixtures=fixtures, whisper_model="tiny", whisper_dir=data / "models")
+                    fixtures=fixtures, whisper_model="tiny", whisper_dir=data / "models",
+                    transcript_mode="whisper")
 
 
 def fake_download(url, workdir):
@@ -87,7 +102,7 @@ def test_ingest_creates_note_with_title_tags_text_and_transcript(tmp_path):
         "id": "note-002",
         "title": "A talk",
         "tags": ["youtube"],
-        "text": "Source: https://youtu.be/abc123\nUploader: Jane\n\nLine one.\nMore text.",
+        "text": "Source: https://youtu.be/abc123\nUploader: Jane\nTranscript: whisper\n\nLine one.\nMore text.",
         "transcript": "first line\nsecond line",
     }
 
@@ -383,3 +398,278 @@ def test_glued_links_are_found_and_file_names_are_not_counted():
     urls, ignored = extract_video_links(text)
     assert [u.rsplit("=", 1)[1] for u in urls] == ["aaa", "bbb", "ccc"]
     assert ignored == 0
+
+
+# ---- transcript source: captions or whisper -------------------------------
+
+def track(name):
+    """A caption track as yt-dlp lists it: several formats, one of them json3."""
+    return [{"ext": "vtt", "url": "https://www.youtube.com/api/timedtext?vtt"},
+            {"ext": "json3", "url": f"https://www.youtube.com/api/timedtext?{name}"}]
+
+
+def info_with(**fields):
+    return {"language": "en", "subtitles": {}, "automatic_captions": {}} | fields
+
+
+JSON3 = json.dumps({"events": [
+    {"tStartMs": 0, "segs": [{"utf8": "hello there\n"}]},
+    {"tStartMs": 1000, "segs": [{"utf8": "hello there\nhow are you\n"}]},  # rolling repeat
+    {"tStartMs": 2000, "segs": [{"utf8": "[Music]"}]},
+    {"tStartMs": 3000, "segs": [{"utf8": "how are you\n"}]},
+    {"tStartMs": 4000, "segs": [{"utf8": "fine\u266a"}]},
+]})
+
+
+def test_parse_json3_joins_lines_and_drops_repeats_and_sound_cues():
+    assert parse_json3(JSON3) == "hello there\nhow are you\nfine"
+
+
+def test_parse_json3_rolling_lines_grow_into_one_line_and_append_events_continue_it():
+    text = json.dumps({"events": [
+        {"segs": [{"utf8": "a b"}]},
+        {"segs": [{"utf8": "a b c"}]},
+        {"segs": [{"utf8": "a b c d\n"}]},
+        {"aAppend": 1, "segs": [{"utf8": "e"}]},
+        {"segs": [{"utf8": "\n[Applause] next"}]},
+    ]})
+    assert parse_json3(text) == "a b c d e\nnext"
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", '{"events": 5}'])
+def test_parse_json3_rejects_files_that_are_not_captions(text):
+    with pytest.raises(ValueError):
+        parse_json3(text)
+
+
+def test_uploaded_captions_in_the_video_language_beat_automatic():
+    info = info_with(subtitles={"en": track("up"), "live_chat": track("chat")},
+                     automatic_captions={"en-orig": track("auto")})
+    assert caption_tracks(info) == [("captions (uploaded)", "https://www.youtube.com/api/timedtext?up"),
+                                    ("captions (automatic)", "https://www.youtube.com/api/timedtext?auto")]
+
+
+def test_automatic_original_is_used_and_machine_translations_never_are():
+    info = info_with(automatic_captions={"fr": track("fr"), "en-orig": track("orig"), "de": track("de")})
+    assert caption_tracks(info) == [("captions (automatic)", "https://www.youtube.com/api/timedtext?orig")]
+
+
+def test_original_is_the_key_matching_the_language_when_there_is_no_orig_key():
+    info = info_with(automatic_captions={"fr": track("fr"), "en": track("en"), "de": track("de")})
+    assert caption_tracks(info) == [("captions (automatic)", "https://www.youtube.com/api/timedtext?en")]
+
+
+def test_no_track_in_the_spoken_language_means_no_captions():
+    info = info_with(language="fr", subtitles={"en": track("en")}, automatic_captions={"de": track("de")})
+    assert caption_tracks(info) == []
+    assert caption_tracks(info_with(language=None, automatic_captions={"fr": track("fr")})) == []
+
+
+@pytest.mark.parametrize("url", [
+    "http://www.youtube.com/api/timedtext?x",
+    "https://evil.example/api/timedtext?x",
+    "https://www.youtube.com.evil.example/api/timedtext?x",
+    "https://user@www.youtube.com/api/timedtext?x",
+    "https://www.youtube.com:8443/api/timedtext?x",
+    "https://127.0.0.1/api/timedtext?x",
+])
+def test_caption_files_only_come_from_youtube_over_https(url):
+    info = info_with(automatic_captions={"en-orig": [{"ext": "json3", "url": url}]})
+    assert caption_tracks(info) == []
+
+
+class FakeReply:
+    def __init__(self, data):
+        self.data = data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, size=-1):
+        return self.data
+
+
+class FakeYDL:
+    def __init__(self, pages):
+        self.pages = pages
+        self.asked = []
+
+    def urlopen(self, url):
+        self.asked.append(url)
+        page = self.pages[url]
+        if isinstance(page, Exception):
+            raise page
+        return FakeReply(page)
+
+
+def test_read_captions_falls_back_to_the_next_track_and_reports_why():
+    info = info_with(subtitles={"en": track("up")}, automatic_captions={"en-orig": track("auto")})
+    ydl = FakeYDL({"https://www.youtube.com/api/timedtext?up": OSError("HTTP Error 429"),
+                    "https://www.youtube.com/api/timedtext?auto": JSON3.encode()})
+    messages = []
+    assert read_captions(ydl, info, messages.append) == ("captions (automatic)", "hello there\nhow are you\nfine")
+    assert "captions (uploaded) could not be read" in messages[0]
+
+
+def test_read_captions_skips_a_track_that_is_only_sound_cues_and_returns_none_when_all_fail():
+    info = info_with(subtitles={"en": track("up")}, automatic_captions={"en-orig": track("auto")})
+    music = json.dumps({"events": [{"segs": [{"utf8": "[Music]"}]}]}).encode()
+    ydl = FakeYDL({"https://www.youtube.com/api/timedtext?up": music,
+                    "https://www.youtube.com/api/timedtext?auto": b"<html>"})
+    messages = []
+    assert read_captions(ydl, info, messages.append) is None
+    assert any("is empty" in m for m in messages) and any("could not be read" in m for m in messages)
+
+
+def test_read_captions_with_no_tracks_fetches_nothing():
+    ydl = FakeYDL({})
+    assert read_captions(ydl, info_with(), print) is None
+    assert ydl.asked == []
+
+
+def fake_captions(text):
+    def captions(url, progress=print):
+        return {"title": "A talk", "uploader": "Jane", "description": "Line one."}, ("captions (automatic)", text)
+    return captions
+
+
+def no_captions(url, progress=print):
+    return {"title": "A talk", "uploader": "Jane", "description": "Line one."}, None
+
+
+def test_captions_mode_saves_captions_and_downloads_no_audio(tmp_path):
+    settings = make_settings(tmp_path)
+    downloads = []
+
+    def download(url, workdir):
+        downloads.append(url)
+        return fake_download(url, workdir)
+
+    ingest(settings, "https://youtu.be/abc123", mode="captions", download=download,
+           transcribe=fake_transcribe, captions=fake_captions("caption one\ncaption two"),
+           progress=lambda m: None)
+    note = saved(settings)[1]
+    assert downloads == []
+    assert note["transcript"] == "caption one\ncaption two"
+    assert note["text"].split("\n")[:3] == ["Source: https://youtu.be/abc123", "Uploader: Jane",
+                                             "Transcript: captions (automatic)"]
+
+
+def test_captions_mode_without_captions_falls_back_to_whisper_and_says_so(tmp_path):
+    settings = make_settings(tmp_path)
+    messages = []
+    ingest(settings, "https://youtu.be/abc123", mode="captions", download=fake_download,
+           transcribe=fake_transcribe, captions=no_captions, progress=messages.append)
+    note = saved(settings)[1]
+    assert note["transcript"] == "first line\nsecond line"
+    assert "Transcript: whisper" in note["text"].split("\n")
+    assert "no usable captions; using whisper" in messages
+
+
+def test_whisper_mode_never_looks_for_captions(tmp_path):
+    settings = make_settings(tmp_path)
+
+    def captions(url, progress=print):
+        raise AssertionError("captions must not be fetched in whisper mode")
+
+    ingest(settings, "https://youtu.be/abc123", mode="whisper", download=fake_download,
+           transcribe=fake_transcribe, captions=captions, progress=lambda m: None)
+    assert saved(settings)[1]["transcript"] == "first line\nsecond line"
+
+
+def test_mode_defaults_to_the_setting_and_an_invalid_mode_downloads_nothing(tmp_path):
+    settings = make_settings(tmp_path)
+    captions_settings = dataclasses.replace(settings, transcript_mode="captions")
+    ingest(captions_settings, "https://youtu.be/abc123", download=fake_download,
+           transcribe=fake_transcribe, captions=fake_captions("from captions"), progress=lambda m: None)
+    assert saved(settings)[1]["transcript"] == "from captions"
+
+    called = []
+    with pytest.raises(ValueError, match="transcript mode"):
+        ingest(settings, "https://youtu.be/abc999", mode="combined",
+               download=lambda u, w: called.append(u), transcribe=fake_transcribe, progress=lambda m: None)
+    assert called == []
+
+
+def test_transcript_label_reads_only_the_header():
+    assert transcript_label("Source: x\nUploader: y\nTranscript: whisper\n\nbody") == "whisper"
+    assert transcript_label("Source: x\nUploader: \n\nTranscript: fake") == ""
+
+
+def test_saved_transcript_label_finds_the_note(tmp_path):
+    settings = make_settings(tmp_path)
+    ingest(settings, "https://youtu.be/abc123", mode="captions", download=fake_download,
+           transcribe=fake_transcribe, captions=fake_captions("c"), progress=lambda m: None)
+    assert saved_transcript_label(settings.notes_path, "note-002") == "captions (automatic)"
+    assert saved_transcript_label(settings.notes_path, "note-404") == ""
+
+
+def test_transcript_mode_setting(monkeypatch):
+    monkeypatch.delenv("TRANSCRIPT_MODE", raising=False)
+    assert load_settings().transcript_mode == "captions"
+    monkeypatch.setenv("TRANSCRIPT_MODE", "whisper")
+    assert load_settings().transcript_mode == "whisper"
+    monkeypatch.setenv("TRANSCRIPT_MODE", "combined")
+    with pytest.raises(ValueError, match="TRANSCRIPT_MODE must be one of: captions, whisper"):
+        load_settings()
+
+
+def test_fetch_captions_reads_info_without_downloading(monkeypatch):
+    import yt_dlp
+
+    calls = []
+
+    class FakeYoutubeDL:
+        def __init__(self, opts):
+            calls.append(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, url, download):
+            calls.append(("extract", download))
+            return info_with(automatic_captions={"en-orig": track("orig")})
+
+        def urlopen(self, url):
+            return FakeReply(JSON3.encode())
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    info, found = fetch_captions("https://youtu.be/abc123", progress=lambda m: None)
+    assert found == ("captions (automatic)", "hello there\nhow are you\nfine")
+    assert ("extract", False) in calls
+    opts = calls[0]
+    assert opts["noplaylist"] is True and opts["allowed_extractors"] == ["youtube.*", "instagram.*"]
+    assert "cookiefile" not in opts and "cookiesfrombrowser" not in opts
+
+
+def test_cli_mode_flag_reaches_ingest_and_the_source_is_printed(tmp_path, monkeypatch, capsys):
+    settings = make_settings(tmp_path)
+    seen = []
+
+    def fake_ingest(settings, url, *, mode=None, **kwargs):
+        seen.append(mode)
+        return tools.add_or_replace_note(
+            settings.notes_path, source=f"Source: {url}", title="Talk",
+            text=f"Source: {url}\nUploader: \nTranscript: whisper\n\n", transcript="ok", tags=["youtube"])
+
+    monkeypatch.setattr(cli, "ingest", fake_ingest)
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    assert cli.main(["ingest", "--mode", "whisper", "https://youtu.be/abc123"]) == 0
+    assert cli.main(["ingest", "https://youtu.be/abc456"]) == 0
+    out = capsys.readouterr().out
+    assert seen == ["whisper", None]
+    assert "note-002  Talk" in out and "  transcript: whisper" in out
+
+
+def test_cli_rejects_an_unknown_mode(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "load_settings", lambda: pytest.fail("must not load settings"))
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["ingest", "--mode", "combined", "https://youtu.be/abc123"])
+    assert stop.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err

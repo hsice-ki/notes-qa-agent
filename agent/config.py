@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+TRANSCRIPT_MODES = ("captions", "whisper")  # captions: YouTube captions, Whisper if none; whisper: always
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class Settings:
     web_host: str = "127.0.0.1"
     transcript_max_chars: int = 24000
     embedding_model: str = "text-embedding-nomic-embed-text-v1.5"
+    transcript_mode: str = "captions"
 
     @property
     def notes_path(self) -> Path:
@@ -57,6 +59,19 @@ def _transcript_max_chars() -> int:
     return value
 
 
+def validate_mode(mode: str) -> str:
+    if mode not in TRANSCRIPT_MODES:
+        raise ValueError(f"transcript mode must be one of: {', '.join(TRANSCRIPT_MODES)}")
+    return mode
+
+
+def _transcript_mode() -> str:
+    try:
+        return validate_mode((os.getenv("TRANSCRIPT_MODE") or "captions").strip())
+    except ValueError:
+        raise ValueError(f"TRANSCRIPT_MODE must be one of: {', '.join(TRANSCRIPT_MODES)}") from None
+
+
 def load_settings() -> Settings:
     data_dir = Path(os.getenv("DATA_DIR", ROOT / "data"))
     return Settings(
@@ -69,4 +84,5 @@ def load_settings() -> Settings:
         web_host=os.getenv("WEB_HOST", "127.0.0.1"),
         transcript_max_chars=_transcript_max_chars(),
         embedding_model=os.getenv("EMBEDDING_MODEL") or "text-embedding-nomic-embed-text-v1.5",
+        transcript_mode=_transcript_mode(),
     )

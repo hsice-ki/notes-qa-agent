@@ -1,4 +1,4 @@
-"""Command line: python -m agent ask "question" | resume <thread_id> | ingest <url> [<url> ...] | web [--port N] | sync-notion"""
+"""Command line: python -m agent ask "question" | resume <thread_id> | ingest [--mode captions|whisper] <url> [<url> ...] | web [--port N] | sync-notion"""
 
 import argparse
 import sqlite3
@@ -10,9 +10,9 @@ from langgraph.types import Command
 from openai import OpenAI
 
 from agent import audit, tools
-from agent.config import Settings, load_settings
+from agent.config import TRANSCRIPT_MODES, Settings, load_settings
 from agent.graph import build_graph, start_input
-from agent.ingest import ingest
+from agent.ingest import ingest, saved_transcript_label
 
 
 class Paused(Exception):
@@ -96,14 +96,15 @@ def cmd_resume(settings: Settings, thread_id: str) -> int:
         conn.close()
 
 
-def cmd_ingest(settings: Settings, urls: list[str]) -> int:
+def cmd_ingest(settings: Settings, urls: list[str], mode: str | None = None) -> int:
     failed = 0
     for url in urls:
         try:
-            note_id = ingest(settings, url)
+            note_id = ingest(settings, url, mode=mode)
             title = tools.get_note(settings.notes_path, note_id).split("\n", 1)[0]
             audit.log(settings.audit_path, "ingest", url=url, note_id=note_id)
             print(f"{note_id}  {title}")
+            print(f"  transcript: {saved_transcript_label(settings.notes_path, note_id)}")
         except Exception as exc:  # one bad link must not stop the rest
             failed += 1
             audit.log(settings.audit_path, "error", url=url, message=str(exc))
@@ -133,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     resume = sub.add_parser("resume", help="answer a paused approval")
     resume.add_argument("thread_id")
     add = sub.add_parser("ingest", help="save YouTube or Instagram videos as notes")
+    add.add_argument("--mode", choices=TRANSCRIPT_MODES, default=None,
+                     help="captions (default: YouTube captions, Whisper if none) or whisper")
     add.add_argument("urls", nargs="+", metavar="url")
     web = sub.add_parser("web", help="serve the web UI on localhost")
     web.add_argument("--port", type=int, default=8000)
@@ -144,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "ask":
             return cmd_ask(settings, args.question)
         if args.command == "ingest":
-            return cmd_ingest(settings, args.urls)
+            return cmd_ingest(settings, args.urls, args.mode)
         if args.command == "web":
             return cmd_web(settings, args.port)
         if args.command == "sync-notion":
