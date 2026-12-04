@@ -2,12 +2,14 @@ import http.client
 import json
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from agent import web
+from agent import tools, web
 from agent.config import Settings
+from agent.ingest import ingest
 from agent.web import make_server
 
 NOTES = [
@@ -74,6 +76,12 @@ def started(settings):
         server.shutdown()
         server.server_close()
         server.app.close()
+
+
+def fake_download(url, workdir):
+    media = Path(workdir) / "audio.webm"
+    media.write_bytes(b"not really audio")
+    return media, {"title": "A talk", "uploader": "Jane", "description": "Line one."}
 
 
 def _no_ingest(settings, url, *, progress=print):
@@ -256,7 +264,6 @@ def test_invalid_input_types_are_400(started):
     assert api(port, "POST", "/api/ask", {"question": "   "})[0] == 400
     assert api(port, "POST", "/api/decision", {"thread_id": "x", "decision": "maybe"})[0] == 400
     assert api(port, "POST", "/api/tags", {"note_id": "note-001", "tags": "bread"})[0] == 400
-    assert api(port, "POST", "/api/ingest", {"urls": "https://youtu.be/x"})[0] == 400
     assert api(port, "GET", "/api/audit?limit=abc")[0] == 400
 
 
@@ -308,7 +315,17 @@ def test_path_traversal_is_404(started, static_dir, path):
     assert b"[project]" not in body and b"ROOT" not in body
 
 
-def test_ingest_job_runs_with_fake_ingest(started, settings):
+def wait_for_jobs(port, job_ids, timeout=10.0):
+    """Poll /api/jobs until every listed job is done or failed; return them by id."""
+    deadline = time.monotonic() + timeout
+    while True:
+        jobs = {j["id"]: j for j in api(port, "GET", "/api/jobs")[1]["jobs"]}
+        if all(jobs[i]["status"] in ("done", "error") for i in job_ids) or time.monotonic() > deadline:
+            return jobs
+        time.sleep(0.05)
+
+
+def test_ingest_text_queues_video_links_and_ignores_the_rest(started, settings):
     seen = []
 
     def fake_ingest(cfg, url, *, progress=print):
@@ -318,24 +335,17 @@ def test_ingest_job_runs_with_fake_ingest(started, settings):
 
     _, port = started(ingest_fn=fake_ingest)
     status, created = api(port, "POST", "/api/ingest",
-                          {"urls": ["https://youtu.be/abc123", "https://evil.example/x"]})
+                          {"text": "see https://youtu.be/abc123 and https://evil.example/x"})
     assert status == 200
-    good, bad = created["jobs"]
-    assert bad["status"] == "error" and bad["error"]  # rejected before queueing
-    assert good["status"] in ("queued", "running", "done")
+    assert [j["url"] for j in created["jobs"]] == ["https://www.youtube.com/watch?v=abc123"]
+    assert created["skipped"] == [] and created["remaining"] == [] and created["ignored"] == 1
 
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        jobs = {j["id"]: j for j in api(port, "GET", "/api/jobs")[1]["jobs"]}
-        if jobs[good["id"]]["status"] in ("done", "error"):
-            break
-        time.sleep(0.05)
-    assert jobs[good["id"]]["status"] == "done"
-    assert jobs[good["id"]]["note_id"] == "note-003"
-    assert jobs[bad["id"]]["status"] == "error"
-    assert seen == ["https://youtu.be/abc123"]
+    jobs = wait_for_jobs(port, [created["jobs"][0]["id"]])
+    assert jobs[created["jobs"][0]["id"]]["status"] == "done"
+    assert jobs[created["jobs"][0]["id"]]["note_id"] == "note-003"
+    assert seen == ["https://www.youtube.com/watch?v=abc123"]
     events = [e["event"] for e in api(port, "GET", "/api/audit")[1]["events"]]
-    assert "ingest" in events and "error" in events
+    assert "ingest" in events
 
 
 def test_ingest_failure_is_reported_as_job_error(started, settings):
@@ -343,16 +353,124 @@ def test_ingest_failure_is_reported_as_job_error(started, settings):
         raise RuntimeError("download failed")
 
     _, port = started(ingest_fn=failing)
-    _, created = api(port, "POST", "/api/ingest", {"urls": ["https://youtu.be/abc123"]})
+    _, created = api(port, "POST", "/api/ingest", {"text": "https://youtu.be/abc123"})
     job_id = created["jobs"][0]["id"]
-    deadline = time.monotonic() + 10
-    job = None
-    while time.monotonic() < deadline:
-        job = next(j for j in api(port, "GET", "/api/jobs")[1]["jobs"] if j["id"] == job_id)
-        if job["status"] == "error":
-            break
-        time.sleep(0.05)
+    job = wait_for_jobs(port, [job_id])[job_id]
     assert job["status"] == "error" and job["error"] == "download failed"
+
+
+def quick_ingest(cfg, url, *, progress=print):
+    return "note-009"
+
+
+def test_fifty_new_videos_are_queued_and_the_rest_remain_in_order(started, settings):
+    _, port = started(ingest_fn=quick_ingest)
+    links = [f"https://youtu.be/vid{i:03d}" for i in range(51)]
+    status, created = api(port, "POST", "/api/ingest", {"text": "\n".join(links)})
+    assert status == 200
+    assert len(created["jobs"]) == 50
+    assert created["remaining"] == [f"https://www.youtube.com/watch?v=vid{i:03d}" for i in range(50, 51)]
+    assert [j["url"] for j in created["jobs"]][0] == "https://www.youtube.com/watch?v=vid000"
+
+
+def test_saved_video_is_skipped_and_redo_replaces_its_note(started, settings):
+    tools.add_or_replace_note(settings.notes_path, source="Source: https://youtu.be/abc123", title="Old",
+                              text="Source: https://youtu.be/abc123\nUploader: \n\nold",
+                              transcript="old", tags=["youtube"])
+    tools.update_note_tags(settings.notes_path, "note-003", ["cooking"])
+    _, port = started(ingest_fn=lambda cfg, url, *, progress=print: ingest(
+        cfg, url, download=fake_download, transcribe=lambda p, s, progress=print: "new text",
+        progress=progress))
+
+    link = "https://www.youtube.com/watch?v=abc123&feature=share"
+    _, skipped = api(port, "POST", "/api/ingest", {"text": link})
+    assert skipped["jobs"] == [] and skipped["skipped"] == [
+        {"url": "https://www.youtube.com/watch?v=abc123", "note_id": "note-003"}]
+
+    _, redone = api(port, "POST", "/api/ingest", {"text": link, "redo": True})
+    assert len(redone["jobs"]) == 1 and redone["skipped"] == []
+    job_id = redone["jobs"][0]["id"]
+    assert wait_for_jobs(port, [job_id])[job_id]["note_id"] == "note-003"
+    notes = json.loads(settings.notes_path.read_text(encoding="utf-8"))
+    assert [n["id"] for n in notes] == ["note-001", "note-002", "note-003"]
+    assert notes[2]["tags"] == ["cooking"] and notes[2]["transcript"] == "new text"
+
+
+def test_videos_already_queued_are_skipped_and_do_not_use_up_the_limit(started, settings):
+    def stuck(cfg, url, *, progress=print):
+        threading.Event().wait()  # the first job never finishes in this test
+
+    _, port = started(ingest_fn=stuck)
+    _, first = api(port, "POST", "/api/ingest", {"text": "https://youtu.be/aaa111"})
+    assert len(first["jobs"]) == 1
+    links = ["https://youtu.be/aaa111"] + [f"https://youtu.be/new{i:03d}" for i in range(51)]
+    _, again = api(port, "POST", "/api/ingest", {"text": "\n".join(links)})
+    assert again["skipped"] == [{"url": "https://www.youtube.com/watch?v=aaa111", "note_id": None}]
+    assert len(again["jobs"]) == 50  # the skipped link does not use up one of the 50
+    assert again["remaining"] == ["https://www.youtube.com/watch?v=new050"]
+
+
+def test_body_limit_for_ingest_is_1_mb(started, settings):
+    _, port = started(ingest_fn=quick_ingest)
+    big = "chat text " * 60000 + " https://youtu.be/abc123"  # about 600 KB
+    assert api(port, "POST", "/api/ingest", {"text": big})[0] == 200
+    raw = b"{" + b" " * (1024 * 1024) + b"}"
+    status, body, _ = request(port, "POST", "/api/ingest", raw=raw,
+                              headers={"Content-Type": "application/json"})
+    assert status == 413 and "error" in body
+
+
+def test_queue_survives_a_restart_and_runs_again_in_order(started, settings):
+    def stuck(cfg, url, *, progress=print):
+        threading.Event().wait()  # the server stops while this job runs
+
+    server, port = started(ingest_fn=stuck)
+    _, created = api(port, "POST", "/api/ingest",
+                     {"text": "https://youtu.be/aaa111 https://youtu.be/bbb222 https://youtu.be/ccc333"})
+    assert len(created["jobs"]) == 3
+    server.shutdown()
+    server.server_close()
+    saved = json.loads(settings.jobs_path.read_text(encoding="utf-8"))
+    assert [j["status"] for j in saved] == ["running", "queued", "queued"]
+
+    seen = []
+
+    def recording(cfg, url, *, progress=print):
+        seen.append(url)
+        return "note-009"
+
+    _, port2 = started(ingest_fn=recording)
+    ids = [j["id"] for j in created["jobs"]]
+    jobs = wait_for_jobs(port2, ids)
+    assert [jobs[i]["status"] for i in ids] == ["done", "done", "done"]
+    assert seen == [j["url"] for j in created["jobs"]]
+
+
+def test_corrupt_jobs_file_does_not_stop_the_server(started, settings):
+    settings.jobs_path.parent.mkdir(parents=True, exist_ok=True)
+    settings.jobs_path.write_text("{not json", encoding="utf-8")
+    _, port = started(ingest_fn=quick_ingest)
+    assert api(port, "GET", "/api/jobs") == (200, {"jobs": []})
+    status, created = api(port, "POST", "/api/ingest", {"text": "https://youtu.be/abc123"})
+    assert status == 200 and len(created["jobs"]) == 1
+
+
+def test_finished_jobs_are_capped_at_the_newest_200(started, settings):
+    settings.jobs_path.parent.mkdir(parents=True, exist_ok=True)
+    old = [{"id": f"j{i:03d}", "url": f"https://youtu.be/v{i:03d}", "status": "done", "progress": "done",
+            "note_id": "note-001", "error": ""} for i in range(205)]
+    settings.jobs_path.write_text(json.dumps(old), encoding="utf-8")
+    _, port = started()
+    jobs = api(port, "GET", "/api/jobs")[1]["jobs"]
+    assert len(jobs) == 200
+    assert jobs[0]["id"] == "j204" and jobs[-1]["id"] == "j005"  # newest first
+
+
+def test_ingest_rejects_bad_fields(started):
+    _, port = started()
+    assert api(port, "POST", "/api/ingest", {"text": 5})[0] == 400
+    assert api(port, "POST", "/api/ingest", {"text": "x", "redo": "yes"})[0] == 400
+    assert api(port, "POST", "/api/ingest", {"urls": ["https://youtu.be/x"]})[0] == 400
 
 
 def test_notes_and_status_views(started, settings):

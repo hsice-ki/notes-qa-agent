@@ -1019,14 +1019,43 @@
 
   // ---------- Add video ----------
 
+  function plural(n, one, many) {
+    return n + " " + (n === 1 ? one : many);
+  }
+
+  function skippedItem(s) {
+    const why = s.note_id
+      ? ["already saved as ", el("a", { href: noteHref(s.note_id) }, s.note_id)]
+      : "already queued or running";
+    return el("li", null, el("span", { class: "job-url-text" }, s.url), " (", why, ")");
+  }
+
+  function ingestSummary(d) {
+    const jobs = Array.isArray(d.jobs) ? d.jobs : [];
+    const skipped = Array.isArray(d.skipped) ? d.skipped : [];
+    const remaining = Array.isArray(d.remaining) ? d.remaining : [];
+    const ignored = Number(d.ignored) || 0;
+    const lines = [el("p", null, "Queued " + plural(jobs.length, "video.", "videos."))];
+    if (skipped.length) {
+      lines.push(el("p", null, "Skipped " + plural(skipped.length, "link:", "links:")));
+      lines.push(el("ul", { class: "skipped" }, skipped.map(skippedItem)));
+    }
+    if (ignored) lines.push(el("p", null, "Ignored " + plural(ignored, "link", "links") + " that are not single videos (channels, playlists, other sites)."));
+    if (remaining.length) {
+      lines.push(el("p", null, plural(remaining.length, "link was", "links were") + " left in the box. Submit again to queue them."));
+    }
+    return el("div", { class: "notice" }, lines);
+  }
+
   function viewAdd(alive) {
     const urls = el("textarea", {
       id: "urls",
       rows: "5",
       spellcheck: "false",
-      placeholder: "https://youtu.be/VIDEO_ID",
+      placeholder: "Paste text with YouTube or Instagram video links",
       "aria-describedby": "urls-hint"
     });
+    const redo = el("input", { type: "checkbox", id: "redo" });
     const submit = el("button", { type: "submit", class: "btn btn-primary" }, "Add to queue");
     const msgBox = el("div", { "aria-live": "polite" });
     const jobsBox = el("div", { class: "stack" }, el("p", { class: "muted" }, "Loading jobs."));
@@ -1036,18 +1065,17 @@
       class: "composer",
       onsubmit: async (e) => {
         e.preventDefault();
-        const list = [...new Set(urls.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))];
-        if (!list.length) {
-          msgBox.replaceChildren(alertBox("No links to add.", "Paste at least one YouTube or Instagram link."));
+        if (!urls.value.trim()) {
+          msgBox.replaceChildren(alertBox("No links to add.", "Paste text that contains at least one YouTube or Instagram video link."));
           return;
         }
         submit.disabled = true;
         msgBox.replaceChildren();
         try {
-          const d = await api("/api/ingest", { method: "POST", body: { urls: list } });
-          const n = Array.isArray(d.jobs) ? d.jobs.length : list.length;
-          urls.value = "";
-          if (alive()) msgBox.replaceChildren(el("p", { class: "muted" }, "Added " + n + (n === 1 ? " link" : " links") + " to the queue."));
+          const d = await api("/api/ingest", { method: "POST", body: { text: urls.value, redo: redo.checked } });
+          const remaining = Array.isArray(d.remaining) ? d.remaining : [];
+          urls.value = remaining.join("\n");
+          if (alive()) msgBox.replaceChildren(ingestSummary(d));
           refreshJobs();
         } catch (err) {
           if (alive()) msgBox.replaceChildren(alertBox("The links were not added.", err.message));
@@ -1057,17 +1085,18 @@
       }
     },
       el("div", { class: "field" },
-        el("label", { for: "urls" }, "Video links"),
+        el("label", { for: "urls" }, "Text with video links"),
         urls,
         el("p", { id: "urls-hint", class: "hint" },
-          "One link per line. YouTube and Instagram links only. Playlists are not downloaded.")),
+          "Paste any text. Each YouTube or Instagram video link in it is found, including links with tracking parameters. Up to 50 new videos are queued at a time; the rest stay in the box. Channels, playlists and other sites are ignored.")),
+      el("label", { class: "redo-toggle" }, redo, " Redo saved videos (replace their notes)"),
       el("div", { class: "composer-foot" }, el("span", { class: "hint" }, "Each video is downloaded and transcribed on this computer."), submit),
       msgBox);
 
     refreshJobs();
 
     return el("div", { class: "stack" },
-      pageHead("Add video", "Paste one or more links. Each video is saved as a searchable note with its transcript."),
+      pageHead("Add video", "Paste text with video links. Each video is saved as a searchable note with its transcript."),
       el("div", { class: "add-layout" },
         el("section", { class: "stack", "aria-labelledby": "add-heading" },
           el("h2", { id: "add-heading" }, "New links"),

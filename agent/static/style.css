@@ -612,6 +612,22 @@ progress {
   outline: none;
 }
 
+.redo-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.skipped {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.3rem;
+}
+
 .composer-foot {
   display: flex;
   flex-wrap: wrap;

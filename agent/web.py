@@ -22,15 +22,20 @@ from agent import audit
 from agent.__main__ import make_client, open_checkpointer
 from agent.config import Settings
 from agent.graph import build_graph, start_input
-from agent.ingest import ingest, validate_url
+from agent.ingest import extract_video_links, ingest, saved_video_notes, video_key
 from agent.nodes import WRITE_TOOL
 from agent.redact import redact
+from agent.tools import _write_atomic
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 LOCAL_NAMES = frozenset({"127.0.0.1", "localhost"})
 MAX_BODY = 64 * 1024
+MAX_INGEST_BODY = 1024 * 1024  # a large paste of text with links
 MAX_QUESTION = 2000
-MAX_URLS = 20
+MAX_URLS = 50  # new videos queued per submission; the rest are returned as remaining
+KEEP_FINISHED = 200  # finished jobs kept in jobs.json
+ACTIVE_JOBS = ("queued", "running")
+FINISHED_JOBS = ("done", "error")
 MAX_TAGS = 20
 MAX_TAG_LENGTH = 40
 CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
@@ -140,6 +145,39 @@ def _pending_payload(snapshot):
     return None
 
 
+def _trim(jobs: list[dict]) -> list[dict]:
+    """Keep every active job and the newest KEEP_FINISHED finished ones, in order."""
+    finished = [j for j in jobs if j["status"] in FINISHED_JOBS]
+    dropped = {j["id"] for j in finished[:-KEEP_FINISHED]}
+    return [j for j in jobs if j["id"] not in dropped]
+
+
+def _restore_jobs(path: Path) -> tuple[list[dict], list[dict]]:
+    """Jobs read from jobs.json, and the ones to run again in order. A missing or corrupt file means none."""
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], []
+    if not isinstance(saved, list):
+        return [], []
+    jobs = []
+    for item in saved:
+        if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+            continue
+        job = {"id": str(item.get("id") or uuid.uuid4().hex), "url": item["url"],
+               "status": item.get("status"), "progress": str(item.get("progress") or ""),
+               "note_id": item.get("note_id"), "error": str(item.get("error") or "")}
+        if video_key(job["url"]) is None:  # revalidate: the file may have been edited by hand
+            job.update(status="error", error="not a single-video YouTube or Instagram link", progress="")
+        elif job["status"] in ACTIVE_JOBS:  # interrupted: starts over, in its original place
+            job.update(status="queued", progress="queued", error="", note_id=None)
+        elif job["status"] not in FINISHED_JOBS:
+            continue
+        jobs.append(job)
+    jobs = _trim(jobs)
+    return jobs, [j for j in jobs if j["status"] == "queued"]  # in file order
+
+
 class App:
     """Shared state: the graph lock, the model client, and the ingest job queue."""
 
@@ -148,9 +186,11 @@ class App:
         self.client = client
         self.ingest_fn = ingest_fn
         self.lock = threading.Lock()  # one graph run at a time
-        self.jobs: list[dict] = []
         self.jobs_lock = threading.Lock()
         self.queue: queue.Queue = queue.Queue()
+        self.jobs, to_run = _restore_jobs(settings.jobs_path)
+        for job in to_run:
+            self.queue.put(job)
         self.worker = threading.Thread(target=self._work, daemon=True, name="ingest-worker")
         self.worker.start()
 
@@ -230,36 +270,47 @@ class App:
             conn.close()
         return {"pending": found}
 
-    # Ingest jobs: one worker thread, sequential.
+    # Ingest jobs: one worker thread, sequential. The job list is saved to jobs.json.
+
+    def _save_jobs(self) -> None:
+        """Caller holds jobs_lock. A failed write is logged; the list stays in memory."""
+        self.jobs = _trim(self.jobs)
+        try:
+            self.settings.jobs_path.parent.mkdir(parents=True, exist_ok=True)
+            _write_atomic(self.settings.jobs_path, self.jobs)
+        except OSError:
+            traceback.print_exc()
 
     def _update(self, job: dict, **fields) -> None:
         with self.jobs_lock:
             job.update(fields)
+            if "status" in fields:
+                self._save_jobs()
 
-    def _new_job(self, url: str, status: str, **fields) -> dict:
-        job = {"id": uuid.uuid4().hex, "url": url, "status": status, "progress": "",
-               "note_id": None, "error": "", **fields}
+    def submit_ingest(self, text: str, redo: bool) -> dict:
+        urls, ignored = extract_video_links(text)
+        saved = saved_video_notes(self.settings.notes_path)
+        queued, skipped, remaining = [], [], []
         with self.jobs_lock:
-            self.jobs.append(job)
-        return job
-
-    def submit_ingest(self, urls: list[str]) -> dict:
-        created = []
-        for url in urls:
-            try:
-                validate_url(url)
-            except ValueError as exc:
-                audit.log(self.settings.audit_path, "error", url=url, message=str(exc))
-                created.append(self._new_job(url, "error", error=str(exc)))
-            else:
-                job = self._new_job(url, "queued", progress="queued")
-                self.queue.put(job)
-                created.append(job)
-        return {"jobs": [self.job_view(j) for j in created]}
-
-    def job_view(self, job: dict) -> dict:
-        with self.jobs_lock:
-            return dict(job)
+            active = {video_key(j["url"]) for j in self.jobs if j["status"] in ACTIVE_JOBS}
+            for url in urls:
+                key = video_key(url)
+                if key in active:
+                    skipped.append({"url": url, "note_id": None})
+                elif not redo and key in saved:
+                    skipped.append({"url": url, "note_id": saved[key]})
+                elif len(queued) >= MAX_URLS:
+                    remaining.append(url)
+                else:
+                    job = {"id": uuid.uuid4().hex, "url": url, "status": "queued", "progress": "queued",
+                           "note_id": None, "error": ""}
+                    self.jobs.append(job)
+                    self.queue.put(job)
+                    queued.append(dict(job))
+                    active.add(key)
+            if queued:
+                self._save_jobs()
+        return {"jobs": queued, "skipped": skipped, "ignored": ignored, "remaining": remaining}
 
     def list_jobs(self) -> dict:
         with self.jobs_lock:
@@ -369,15 +420,15 @@ class Handler(BaseHTTPRequestHandler):
         if origin is not None and _origin_of(origin) not in LOCAL_NAMES:
             raise HTTPError(403, "origin not allowed")
 
-    def _json_body(self) -> dict:
+    def _json_body(self, limit: int = MAX_BODY) -> dict:
         ctype = self.headers.get("Content-Type", "")
         if ctype.split(";", 1)[0].strip().lower() != "application/json":
             raise HTTPError(415, "Content-Type must be application/json")
         length = self.headers.get("Content-Length", "")
         if not length.isdigit():
             raise HTTPError(411, "Content-Length is required")
-        if int(length) > MAX_BODY:
-            raise HTTPError(413, "body is larger than 64 KB")
+        if int(length) > limit:
+            raise HTTPError(413, f"body is larger than {limit // 1024} KB")
         raw = self.rfile.read(int(length))
         self._body_read = True
         try:
@@ -392,7 +443,7 @@ class Handler(BaseHTTPRequestHandler):
         # Read what the client sent before answering, so the error reaches it intact.
         length = self.headers.get("Content-Length", "")
         if not self._body_read and length.isdigit():
-            self.rfile.read(min(int(length), MAX_BODY))
+            self.rfile.read(min(int(length), MAX_INGEST_BODY))
 
     def _get_api(self, path: str, query: dict) -> None:
         if path == "/api/status":
@@ -413,7 +464,7 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/api/ask", "/api/decision", "/api/tags", "/api/ingest"}
         if path not in routes:
             raise HTTPError(404, "not found")
-        body = self._json_body()
+        body = self._json_body(MAX_INGEST_BODY if path == "/api/ingest" else MAX_BODY)
         app = self.app
         if path == "/api/ask":
             result = app.ask(_str_field(body, "question", MAX_QUESTION))
@@ -427,8 +478,13 @@ class Handler(BaseHTTPRequestHandler):
             tags = _str_list(body, "tags", max_items=MAX_TAGS, max_len=MAX_TAG_LENGTH, min_items=0)
             result = app.propose_tags(note_id, list(dict.fromkeys(tags)))
         else:
-            return self._send_json(200, app.submit_ingest(
-                _str_list(body, "urls", max_items=MAX_URLS, max_len=2048, min_items=1)))
+            text = body.get("text")
+            if not isinstance(text, str):
+                raise HTTPError(400, "text must be a string")
+            redo = body.get("redo", False)
+            if not isinstance(redo, bool):
+                raise HTTPError(400, "redo must be true or false")
+            return self._send_json(200, app.submit_ingest(text, redo))
         self._send_json(200, result)
 
     def _static(self, path: str) -> None:
