@@ -20,9 +20,9 @@ from langgraph.types import Command
 
 from agent import audit
 from agent.__main__ import make_client, open_checkpointer
-from agent.config import Settings
+from agent.config import TRANSCRIPT_MODES, Settings
 from agent.graph import build_graph, start_input
-from agent.ingest import extract_video_links, ingest, saved_video_notes, video_key
+from agent.ingest import extract_video_links, ingest, saved_transcript_label, saved_video_notes, video_key
 from agent.nodes import WRITE_TOOL
 from agent.redact import redact
 from agent.tools import _write_atomic
@@ -110,7 +110,7 @@ def _source_of(note: dict) -> str:
 
 def _preview(text: str) -> str:
     # Imported notes start with Source and Uploader lines; a preview shows what follows them.
-    lines = [line for line in text.splitlines() if not line.startswith(("Source: ", "Uploader:"))]
+    lines = [line for line in text.splitlines() if not line.startswith(("Source: ", "Uploader:", "Transcript: "))]
     return " ".join(" ".join(lines).split())[:180]
 
 
@@ -152,8 +152,9 @@ def _trim(jobs: list[dict]) -> list[dict]:
     return [j for j in jobs if j["id"] not in dropped]
 
 
-def _restore_jobs(path: Path) -> tuple[list[dict], list[dict]]:
-    """Jobs read from jobs.json, and the ones to run again in order. A missing or corrupt file means none."""
+def _restore_jobs(path: Path, default_mode: str) -> tuple[list[dict], list[dict]]:
+    """Jobs read from jobs.json, and the ones to run again in order. A missing or corrupt file means none.
+    A job saved without a valid transcript mode uses default_mode."""
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -164,13 +165,16 @@ def _restore_jobs(path: Path) -> tuple[list[dict], list[dict]]:
     for item in saved:
         if not isinstance(item, dict) or not isinstance(item.get("url"), str):
             continue
+        mode = item.get("mode")
         job = {"id": str(item.get("id") or uuid.uuid4().hex), "url": item["url"],
+               "mode": mode if mode in TRANSCRIPT_MODES else default_mode,
                "status": item.get("status"), "progress": str(item.get("progress") or ""),
-               "note_id": item.get("note_id"), "error": str(item.get("error") or "")}
+               "note_id": item.get("note_id"), "error": str(item.get("error") or ""),
+               "transcript": str(item.get("transcript") or "")}
         if video_key(job["url"]) is None:  # revalidate: the file may have been edited by hand
             job.update(status="error", error="not a single-video YouTube or Instagram link", progress="")
         elif job["status"] in ACTIVE_JOBS:  # interrupted: starts over, in its original place
-            job.update(status="queued", progress="queued", error="", note_id=None)
+            job.update(status="queued", progress="queued", error="", note_id=None, transcript="")
         elif job["status"] not in FINISHED_JOBS:
             continue
         jobs.append(job)
@@ -188,7 +192,7 @@ class App:
         self.lock = threading.Lock()  # one graph run at a time
         self.jobs_lock = threading.Lock()
         self.queue: queue.Queue = queue.Queue()
-        self.jobs, to_run = _restore_jobs(settings.jobs_path)
+        self.jobs, to_run = _restore_jobs(settings.jobs_path, settings.transcript_mode)
         for job in to_run:
             self.queue.put(job)
         self.worker = threading.Thread(target=self._work, daemon=True, name="ingest-worker")
@@ -287,7 +291,7 @@ class App:
             if "status" in fields:
                 self._save_jobs()
 
-    def submit_ingest(self, text: str, redo: bool) -> dict:
+    def submit_ingest(self, text: str, redo: bool, mode: str) -> dict:
         urls, ignored = extract_video_links(text)
         saved = saved_video_notes(self.settings.notes_path)
         queued, skipped, remaining = [], [], []
@@ -302,8 +306,8 @@ class App:
                 elif len(queued) >= MAX_URLS:
                     remaining.append(url)
                 else:
-                    job = {"id": uuid.uuid4().hex, "url": url, "status": "queued", "progress": "queued",
-                           "note_id": None, "error": ""}
+                    job = {"id": uuid.uuid4().hex, "url": url, "mode": mode, "status": "queued",
+                           "progress": "queued", "note_id": None, "error": "", "transcript": ""}
                     self.jobs.append(job)
                     self.queue.put(job)
                     queued.append(dict(job))
@@ -323,10 +327,11 @@ class App:
                 return
             try:
                 self._update(job, status="running", progress="starting")
-                note_id = self.ingest_fn(self.settings, job["url"],
+                note_id = self.ingest_fn(self.settings, job["url"], mode=job["mode"],
                                          progress=lambda text: self._update(job, progress=text))
                 audit.log(self.settings.audit_path, "ingest", url=job["url"], note_id=note_id)
-                self._update(job, status="done", note_id=note_id, progress="done")
+                transcript = saved_transcript_label(self.settings.notes_path, note_id)
+                self._update(job, status="done", note_id=note_id, progress="done", transcript=transcript)
             except Exception as exc:  # the worker must survive one bad job
                 message = redact(str(exc) or type(exc).__name__)
                 audit.log(self.settings.audit_path, "error", url=job["url"], message=message)
@@ -336,7 +341,7 @@ class App:
 
     def status(self) -> dict:
         return {"model": self.settings.model, "model_server_ok": self._model_ok(),
-                "notes": len(_notes(self.settings))}
+                "notes": len(_notes(self.settings)), "transcript_mode": self.settings.transcript_mode}
 
     def _model_ok(self) -> bool:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # local server: no proxy
@@ -484,7 +489,12 @@ class Handler(BaseHTTPRequestHandler):
             redo = body.get("redo", False)
             if not isinstance(redo, bool):
                 raise HTTPError(400, "redo must be true or false")
-            return self._send_json(200, app.submit_ingest(text, redo))
+            mode = body.get("mode")
+            if mode is None:
+                mode = app.settings.transcript_mode
+            elif mode not in TRANSCRIPT_MODES:
+                raise HTTPError(400, "mode must be captions or whisper")
+            return self._send_json(200, app.submit_ingest(text, redo, mode))
         self._send_json(200, result)
 
     def _static(self, path: str) -> None:
