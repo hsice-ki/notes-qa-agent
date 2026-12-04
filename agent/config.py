@@ -37,6 +37,11 @@ class Settings:
     def checkpoint_path(self) -> Path:
         return self.data_dir / "checkpoints.sqlite"
 
+    @property
+    def jobs_path(self) -> Path:
+        """Ingest job list, so queued and running jobs survive a restart."""
+        return self.data_dir / "jobs.json"
+
 
 MIN_TRANSCRIPT_MAX_CHARS = 1500  # room for one 1200-character passage plus its label and header
 

@@ -137,16 +137,18 @@ def update_note_tags(path: Path, note_id: str, tags: list[str]) -> str:
 
 
 def add_or_replace_note(path: Path, *, source: str, title: str, text: str,
-                        transcript: str, tags: list[str]) -> str:
+                        transcript: str, tags: list[str], is_same=None) -> str:
     """Add a note, or replace the one whose first text line equals `source`.
 
-    A replaced note keeps its id and tags. Returns the note id.
+    `is_same(first_line)` replaces that test when given. A replaced note keeps its id and tags.
+    Returns the note id.
     """
     path = Path(path)
+    same = is_same or (lambda first: first == source)
     with _locked(path):
         notes = _load(path)
         existing = next(
-            (n for n in notes if str(n.get("text", "")).split("\n", 1)[0] == source), None
+            (n for n in notes if same(str(n.get("text", "")).split("\n", 1)[0])), None
         )
         if existing is not None:
             existing.update(title=title, text=text, transcript=transcript)
