@@ -40,7 +40,7 @@ services:
     environment:
       <<: *app-env
       # Listen on all interfaces inside the container only. The port is published to
-      # 127.0.0.1 on the host below, so nothing else on your network can reach it.
+      # loopback on the host below, so nothing else on your network can reach it.
       WEB_HOST: 0.0.0.0
     ports:
       - "127.0.0.1:8000:8000"

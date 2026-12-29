@@ -28,7 +28,7 @@ ENV DATA_DIR=/app/data \
     FIXTURES_PATH=/app/fixtures/notes.json
 
 # Arguments after the image name go to the CLI: ask "...", resume <thread_id>, web, --help.
-# Web UI port (docker compose up web). Published to 127.0.0.1 by docker-compose.yml.
+# Web UI port (docker compose up web). Published to loopback only by docker-compose.yml.
 EXPOSE 8000
 
 ENTRYPOINT ["/app/.venv/bin/python", "-m", "agent"]
