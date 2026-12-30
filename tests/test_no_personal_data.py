@@ -19,7 +19,9 @@ PATTERNS = {
 
 
 def find(text: str) -> list[str]:
-    return [f"{name}: {m.group()}" for name, p in PATTERNS.items() for m in p.finditer(text)]
+    # Random bytes in an image can look like an email or an address, but not like a folder path.
+    names = ["user folder"] if "\0" in text else list(PATTERNS)
+    return [f"{name}: {m.group()}" for name in names for m in PATTERNS[name].finditer(text)]
 
 
 def test_tracked_files_hold_no_personal_data():
@@ -38,7 +40,7 @@ def test_tracked_files_hold_no_personal_data():
 
 @pytest.mark.parametrize("text", [
     r"C:\Users\someone\notes", "c:/Users/someone", r"C:\\Users\\someone", "/home/someone/x",
-    "/c/Users/someone", "http://192.168.1.20:1234", "10.0.0.5", "172.20.1.1", "a.person@mail.net",
+    "/c/Users/someone", "GIF89a\0 /home/someone", "http://192.168.1.20:1234", "10.0.0.5", "172.20.1.1", "a.person@mail.net",
 ])
 def test_the_patterns_catch(text):
     assert find(text)
@@ -46,7 +48,7 @@ def test_the_patterns_catch(text):
 
 @pytest.mark.parametrize("text", [
     "http://localhost:1234", "127.0.0.1", "0.0.0.0", "/app/data", "admin@example.com", "8.2.4",
-    "youtube.com/watch", "version 10.2.1",
+    "youtube.com/watch", "version 10.2.1", "GIF89a\0 q@l.LT",
 ])
 def test_the_patterns_allow(text):
     assert not find(text)
