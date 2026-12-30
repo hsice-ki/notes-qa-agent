@@ -40,6 +40,11 @@ class Settings:
         return self.data_dir / "checkpoints.sqlite"
 
     @property
+    def vectors_path(self) -> Path:
+        """Cached note embeddings. Safe to delete; the next search builds it again."""
+        return self.data_dir / "note_vectors.json"
+
+    @property
     def jobs_path(self) -> Path:
         """Ingest job list, so queued and running jobs survive a restart."""
         return self.data_dir / "jobs.json"
