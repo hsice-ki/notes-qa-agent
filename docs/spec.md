@@ -51,6 +51,7 @@ Search:
 
 - `search_notes` keeps its name and arguments. It merges the keyword ranking with an embedding ranking.
 - Note vectors are cached in `DATA_DIR`. Without an embedding model, search uses keywords only.
+- Search results end with a line that tells the model to read the first three notes, because small models answer from titles alone.
 - Bar: the right note is in the top 3 for at least 9 of the 10 reworded questions in `evals/search_cases.jsonl`, and the real model still passes the first 35 cases.
 
 ## 1. Goal
@@ -90,7 +91,7 @@ Interface: command line only. `ask "question"`, with a yes/no prompt for tag wri
 
 | Tool | Type | Input | Output | Behavior |
 |---|---|---|---|---|
-| `search_notes` | Read | query string | list of note IDs and titles | Returns up to 10 matches. Plain keyword search; add `text-embedding-nomic-embed-text-v1.5` only if evals show retrieval failures |
+| `search_notes` | Read | query string | list of note IDs and titles | Returns up to 10 matches. Keyword search in v1; search by meaning was added in v0.7.0 (section 0.3) |
 | `get_note` | Read | note ID | note text | Output is redacted before reaching the model |
 | `get_transcript` | Read | note ID | transcript text | Output is redacted before reaching the model |
 | `update_note_tags` | Write | note ID, list of tags | confirmation | Pauses for approval before running |

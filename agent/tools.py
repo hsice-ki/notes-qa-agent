@@ -167,11 +167,11 @@ def _next_id(notes: list[dict]) -> str:
     return f"note-{max(numbers, default=0) + 1:03d}"
 
 
-def _write_atomic(path: Path, notes: list[dict]) -> None:
+def _write_atomic(path: Path, data, indent: int | None = 2) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(notes, f, ensure_ascii=False, indent=2)
+            json.dump(data, f, ensure_ascii=False, indent=indent)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)

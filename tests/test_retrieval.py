@@ -194,3 +194,68 @@ def test_graph_get_transcript_returns_passages_and_hides_email(tmp_path):
     assert EMAIL not in json.dumps(completions.sent)
     assert EMAIL not in "\n".join(embeddings.inputs)
     assert EMAIL not in settings.audit_path.read_text(encoding="utf-8")
+
+
+# --- finding notes by meaning ----------------------------------------------------
+
+def small_note(note_id, title, text):
+    return {"id": note_id, "title": title, "tags": [], "text": text, "transcript": ""}
+
+
+SMALL_NOTES = [small_note("n1", "Cluster", f"upgrade quorum, ask {EMAIL}"), small_note("n2", "Vegetables", "tomato garden"),
+               small_note("n3", "Beach", "sun")]
+
+
+def find(tmp_path, query, embeddings, *, notes=SMALL_NOTES, model="nomic", log=None):
+    path = tmp_path / "notes.json"
+    path.write_text(json.dumps(notes), encoding="utf-8")
+    hits = retrieval.find_notes(path, query, vectors_path=tmp_path / "vectors.json",
+                                client=SimpleNamespace(embeddings=embeddings), model=model,
+                                log=log or (lambda *a, **k: None))
+    return [hit["id"] for hit in hits]
+
+
+def test_a_note_with_no_shared_keyword_is_found_by_meaning(tmp_path):
+    embeddings = FakeEmbeddings()
+    embeddings.create = lambda *, model, input: SimpleNamespace(data=[
+        SimpleNamespace(index=i, embedding=vector(t.replace("allotment", "tomato")))
+        for i, t in enumerate(input)])
+    assert find(tmp_path, "allotment", embeddings)[0] == "n2"
+    assert find(tmp_path, "allotment", FakeEmbeddings(fail=True)) == []
+
+
+def test_keyword_and_meaning_rankings_are_merged(tmp_path):
+    hits = find(tmp_path, "sun", FakeEmbeddings())
+    assert hits[0] == "n3" and len(hits) == len(set(hits)) == 3
+
+
+def test_search_falls_back_to_keywords_and_audits_error(tmp_path):
+    calls = []
+    assert find(tmp_path, "tomato", FakeEmbeddings(fail=True), log=logger(calls)) == ["n2"]
+    assert events_of(calls) == ["error"]
+    assert not (tmp_path / "vectors.json").exists()
+
+
+def test_only_new_or_changed_notes_are_embedded_again(tmp_path):
+    embeddings = FakeEmbeddings()
+
+    def sent(**kwargs):
+        embeddings.inputs.clear()
+        find(tmp_path, "sun", embeddings, **kwargs)
+        return len(embeddings.inputs) - 1  # the query is always sent
+
+    assert sent() == 3
+    assert sent() == 0
+    changed = [*SMALL_NOTES[:2], small_note("n3", "Beach", "sun and tomato")]
+    assert sent(notes=changed) == 1
+    assert len(json.loads((tmp_path / "vectors.json").read_text(encoding="utf-8"))) == 3
+    assert sent(notes=changed, model="other") == 3
+    (tmp_path / "vectors.json").write_text("{broken", encoding="utf-8")
+    assert sent(notes=changed) == 3
+
+
+def test_note_search_never_sends_an_email_to_the_embedding_model(tmp_path):
+    embeddings = FakeEmbeddings()
+    find(tmp_path, f"quorum {EMAIL}", embeddings)
+    assert EMAIL not in "\n".join(embeddings.inputs)
+    assert EMAIL not in (tmp_path / "vectors.json").read_text(encoding="utf-8")

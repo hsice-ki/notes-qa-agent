@@ -88,7 +88,7 @@ def _call(name, arguments, call_id):
 
 def _hits(text: str) -> list[dict]:
     try:
-        return json.loads(text)
+        return json.JSONDecoder().raw_decode(text)[0]  # a hint for the model follows the list
     except ValueError:  # the search tool returned an error message instead of hits
         return []
 

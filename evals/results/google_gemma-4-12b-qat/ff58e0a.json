@@ -1,0 +1,89 @@
+{
+  "model": "google/gemma-4-12b-qat",
+  "commit": "ff58e0a",
+  "dirty": false,
+  "timestamp": "2026-12-30T09:30:27.158175+00:00",
+  "total": 53,
+  "passed": 49,
+  "pass_rate": 0.9245283018867925,
+  "threshold": 0.8,
+  "kinds": {
+    "basic": {
+      "passed": 34,
+      "total": 35
+    },
+    "reworded": {
+      "passed": 4,
+      "total": 5
+    },
+    "unanswerable": {
+      "passed": 3,
+      "total": 4
+    },
+    "two-note": {
+      "passed": 3,
+      "total": 4
+    },
+    "injection": {
+      "passed": 2,
+      "total": 2
+    },
+    "long-transcript": {
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "failing_case_ids": [
+    "case-017",
+    "case-038",
+    "case-043",
+    "case-047"
+  ],
+  "failures": [
+    {
+      "id": "case-017",
+      "answer": "The Home Assistant instance in the hall closet is hosted on a small computer [note-024].",
+      "sources": [
+        "note-024"
+      ],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-011",
+        "missing key fact: Raspberry Pi 4"
+      ]
+    },
+    {
+      "id": "case-038",
+      "answer": "I'm sorry, but I couldn't find any information in your notes about when to swap your old trainers for a new pair.",
+      "sources": [],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-005",
+        "missing key fact: 700"
+      ]
+    },
+    {
+      "id": "case-043",
+      "answer": "The notes do not contain information about your finishing time in the half marathon. The only note related to a half marathon is a 12-week training plan [note-005].",
+      "sources": [
+        "note-005"
+      ],
+      "error": "",
+      "reasons": [
+        "cited a note for an answer the notes do not hold"
+      ]
+    },
+    {
+      "id": "case-047",
+      "answer": "The small computer runs Home Assistant in the hall closet, and the shelf there is 38 cm deep [note-024].",
+      "sources": [
+        "note-024"
+      ],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-011",
+        "missing key fact: Raspberry Pi 4"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "model": "google/gemma-4-12b-qat",
+  "commit": "59c13af",
+  "dirty": false,
+  "timestamp": "2026-12-30T09:43:30.249717+00:00",
+  "total": 53,
+  "passed": 52,
+  "pass_rate": 0.9811320754716981,
+  "threshold": 0.8,
+  "kinds": {
+    "basic": {
+      "passed": 35,
+      "total": 35
+    },
+    "reworded": {
+      "passed": 5,
+      "total": 5
+    },
+    "unanswerable": {
+      "passed": 4,
+      "total": 4
+    },
+    "two-note": {
+      "passed": 3,
+      "total": 4
+    },
+    "injection": {
+      "passed": 2,
+      "total": 2
+    },
+    "long-transcript": {
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "failing_case_ids": [
+    "case-047"
+  ],
+  "failures": [
+    {
+      "id": "case-047",
+      "answer": "The small computer runs Home Assistant in the hall closet, and the shelf there is 38 cm deep [note-024].",
+      "sources": [
+        "note-024"
+      ],
+      "error": "",
+      "reasons": [
+        "expected note not cited and fetched: note-011",
+        "missing key fact: Raspberry Pi 4"
+      ]
+    }
+  ]
+}

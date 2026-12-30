@@ -8,6 +8,7 @@ from langgraph.types import Command
 
 from agent.config import Settings
 from agent.graph import build_graph, start_input
+from agent.nodes import SEARCH_HINT
 
 NOTES = [
     {"id": "note-001", "title": "Sourdough starter", "tags": ["cooking"],
@@ -265,3 +266,18 @@ def test_raw_question_is_never_written_to_the_checkpoint(settings):
     files = settings.checkpoint_path.parent.glob("checkpoints.sqlite*")
     saved = b"".join(path.read_bytes() for path in files)
     assert b"[EMAIL]" in saved and b"someone@example.com" not in saved
+
+
+def test_search_result_lists_hits_then_tells_the_model_to_read_them(settings):
+    client = FakeClient([
+        reply(calls=[call("search_notes", {"query": "cluster"})]),
+        reply(calls=[call("search_notes", {"query": "zzzz"})]),
+        reply("Nothing found."),
+    ])
+    result, *_, conn = run_graph(settings, client)
+    conn.close()
+    found, nothing = [m["content"] for m in result["messages"] if m["role"] == "tool"]
+    hits, _ = json.JSONDecoder().raw_decode(found)
+    assert [hit["id"] for hit in hits] == ["note-002"]
+    assert found.endswith(SEARCH_HINT)
+    assert nothing == "[]"

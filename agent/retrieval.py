@@ -1,4 +1,5 @@
-"""Pick the passages of a long transcript that answer the question. Standard library only.
+"""Find notes by keyword and meaning, and pick the passages of a long transcript that answer
+the question. Standard library only.
 
 Short transcripts come back unchanged. A long one is redacted as a whole, cut into chunks on
 line boundaries, scored (embedding similarity plus keyword overlap), and the best chunks that
@@ -6,18 +7,58 @@ fit the limit are returned in their original order. Redaction runs before chunki
 cannot be split across chunks and slip past it.
 """
 
+import hashlib
+import json
 import math
 import re
+from pathlib import Path
 
 from agent.redact import redact
-from agent.tools import STOPWORDS
+from agent.tools import MAX_RESULTS, STOPWORDS, _load, _write_atomic, search_notes
 
 CHUNK_CHARS = 1200
 OVERLAP_CHARS = 200
 KEYWORD_WEIGHT = 0.5  # added to the embedding cosine; keyword overlap is 0 to 1
 EMBED_BATCH = 64
+NOTE_CHARS = 4000  # start of a note that is embedded; nomic-embed reads 2048 tokens
+RRF_K = 60  # usual constant for reciprocal rank fusion
 HEADER = ("These are excerpts from a long transcript: the passages most relevant to the "
           "question, in their original order.")
+
+
+def find_notes(path: Path, query: str, *, vectors_path: Path, client, model: str, log) -> list[dict]:
+    """search_notes merged with a ranking by meaning. Keywords only if embedding fails."""
+    by_keyword = search_notes(path, query)
+    try:
+        by_meaning = _notes_by_meaning(_load(path), redact(query), vectors_path, client, model)
+    except Exception as exc:  # no embedding model is not a reason to fail the run
+        log("error", message=f"embedding failed, using keyword search only: {type(exc).__name__}")
+        return by_keyword
+    scores, hits = {}, {}
+    for ranking in (by_meaning, by_keyword):
+        for place, hit in enumerate(ranking):
+            scores[hit["id"]] = scores.get(hit["id"], 0) + 1 / (RRF_K + place)
+            hits[hit["id"]] = hit
+    return [hits[i] for i in sorted(scores, key=scores.get, reverse=True)[:MAX_RESULTS]]
+
+
+def _notes_by_meaning(notes, query, vectors_path, client, model) -> list[dict]:
+    texts = [redact(f"{n['title']}\nTags: {', '.join(n['tags'])}\n{n['text']}")[:NOTE_CHARS]
+             for n in notes]
+    # The key covers the model and the text, so an edited note or a new model is embedded again.
+    keys = [hashlib.sha256(f"{model}\n{text}".encode()).hexdigest() for text in texts]
+    try:
+        cached = json.loads(vectors_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # missing or damaged: build it again
+        cached = {}
+    missing = {key: text for key, text in zip(keys, texts) if key not in cached}
+    question, *new = _embed(client, model, query, list(missing.values()))
+    vectors = cached | dict(zip(missing, new))
+    if missing:
+        _write_atomic(vectors_path, {key: vectors[key] for key in keys}, indent=None)
+    similarity = [_cosine(question, vectors[key]) for key in keys]
+    order = sorted(range(len(notes)), key=lambda i: -similarity[i])[:MAX_RESULTS]
+    return [{"id": notes[i]["id"], "title": notes[i]["title"]} for i in order]
 
 
 def select_passages(transcript: str, question: str, *, max_chars: int, client, model: str,
