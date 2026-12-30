@@ -35,6 +35,14 @@ SEARCH_HINT = (
     "Call get_note for each of the first three IDs now, before you answer."
 )
 
+# Follows a note while others from the first three hits are unread. Small models stop at the
+# first note that seems to answer, even when it answers only part of the question.
+UNREAD_HINT = (
+    "You have not read these notes from the same search yet: {ids}. This note may answer only "
+    "part of the question. Call get_note for them before you answer."
+)
+READ_FIRST = 3  # hits the model is told to read; SEARCH_HINT names the same number
+
 # Expected arguments per tool: exact key set and Python type for each key.
 _ARG_TYPES = {
     "search_notes": {"query": str},
@@ -151,6 +159,7 @@ def receive_question(state: dict, ctx: Ctx) -> dict:
     return {
         "messages": [],
         "fetched": [],
+        "found": [],
         "pending": [],
         "cursor": 0,
         "model_calls": 0,
@@ -229,14 +238,17 @@ def agent(state: dict, ctx: Ctx) -> dict:
     }
 
 
+def _search(query: str, ctx: Ctx) -> tuple[str, list[str]]:
+    """The tool result, and the IDs the model is told to read."""
+    hits = retrieval.find_notes(
+        ctx.settings.notes_path, query, vectors_path=ctx.settings.vectors_path,
+        client=ctx.client, model=ctx.settings.embedding_model, log=ctx.log)
+    content = json.dumps(hits, ensure_ascii=False)
+    return (f"{content}\n\n{SEARCH_HINT}" if hits else content), [h["id"] for h in hits[:READ_FIRST]]
+
+
 def _read_tool(name: str, args: dict, ctx: Ctx, question: str) -> str:
     path = ctx.settings.notes_path
-    if name == "search_notes":
-        hits = retrieval.find_notes(
-            path, args["query"], vectors_path=ctx.settings.vectors_path,
-            client=ctx.client, model=ctx.settings.embedding_model, log=ctx.log)
-        found = json.dumps(hits, ensure_ascii=False)
-        return f"{found}\n\n{SEARCH_HINT}" if hits else found
     if name == "get_note":
         return tools.get_note(path, args["note_id"])
     transcript = tools.get_transcript(path, args["note_id"])
@@ -250,10 +262,19 @@ def run_read_tool(state: dict, ctx: Ctx) -> dict:
     name, args = call["name"], call["arguments"]
     ctx.log("tool_call", name=name, arguments=args)
     fetched = list(state["fetched"])
+    found = state.get("found", [])  # a run paused before v0.7.1 has no such key
     try:
-        content = _read_tool(name, args, ctx, state["question"])
+        if name == "search_notes":
+            content, found = _search(args["query"], ctx)
+        else:
+            content = _read_tool(name, args, ctx, state["question"])
         if name in ("get_note", "get_transcript") and args["note_id"] not in fetched:
             fetched.append(args["note_id"])
+        # Only after the last call of a batch: the calls before it may read the rest.
+        if name == "get_note" and state["cursor"] + 1 == len(state["pending"]):
+            unread = [note_id for note_id in found if note_id not in fetched]
+            if unread:
+                content += "\n\n" + UNREAD_HINT.format(ids=", ".join(unread))
     except ValueError as exc:
         content = str(exc)
     content = redact(content)
@@ -261,6 +282,7 @@ def run_read_tool(state: dict, ctx: Ctx) -> dict:
     return {
         "messages": state["messages"] + [_tool_message(call["id"], content)],
         "fetched": fetched,
+        "found": found,
         "cursor": state["cursor"] + 1,
     }
 

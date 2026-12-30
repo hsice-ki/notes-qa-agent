@@ -8,7 +8,7 @@ from langgraph.types import Command
 
 from agent.config import Settings
 from agent.graph import build_graph, start_input
-from agent.nodes import SEARCH_HINT
+from agent.nodes import SEARCH_HINT, UNREAD_HINT
 
 NOTES = [
     {"id": "note-001", "title": "Sourdough starter", "tags": ["cooking"],
@@ -281,3 +281,31 @@ def test_search_result_lists_hits_then_tells_the_model_to_read_them(settings):
     assert [hit["id"] for hit in hits] == ["note-002"]
     assert found.endswith(SEARCH_HINT)
     assert nothing == "[]"
+
+
+def test_a_note_names_the_search_hits_that_are_still_unread(settings):
+    client = FakeClient([
+        reply(calls=[call("get_note", {"note_id": "note-002"})]),  # no search yet
+        reply(calls=[call("search_notes", {"query": "cluster starter"})]),
+        reply(calls=[call("get_note", {"note_id": "note-002"})]),
+        reply(calls=[call("get_note", {"note_id": "note-001"})]),
+        reply("Both [note-001] [note-002]."),
+    ])
+    result, *_, conn = run_graph(settings, client)
+    conn.close()
+    unasked, _, first, second = [m["content"] for m in result["messages"] if m["role"] == "tool"]
+    assert "have not read" not in unasked
+    assert first.endswith(UNREAD_HINT.format(ids="note-001"))
+    assert "have not read" not in second
+
+
+def test_notes_read_in_one_batch_get_no_unread_line(settings):
+    client = FakeClient([
+        reply(calls=[call("search_notes", {"query": "cluster starter"})]),
+        reply(calls=[call("get_note", {"note_id": "note-002"}, "a"),
+                     call("get_note", {"note_id": "note-001"}, "b")]),
+        reply("Both [note-001] [note-002]."),
+    ])
+    result, *_, conn = run_graph(settings, client)
+    conn.close()
+    assert not any("have not read" in m["content"] for m in result["messages"] if m["role"] == "tool")

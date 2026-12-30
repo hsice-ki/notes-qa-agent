@@ -14,6 +14,7 @@ class AgentState(TypedDict):
     question: str
     messages: list[dict]
     fetched: list[str]  # note IDs returned by get_note or get_transcript
+    found: list[str]  # first note IDs of the latest search, which the model is told to read
     pending: list[dict]  # validated tool calls from the last model reply
     cursor: int  # index of the next pending call
     model_calls: int

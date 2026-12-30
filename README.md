@@ -48,11 +48,11 @@ Then open http://localhost:8000. It starts with invented sample notes. [Setup](d
 
 | | First 35 cases | 18 harder cases |
 |---|---|---|
-| `google/gemma-4-12b-qat` (default) | 35/35 | 17/18 |
+| `google/gemma-4-12b-qat` (default) | 35/35 | 18/18 |
 | No AI, reads every search hit | 35/35 | 10/18 |
 | No AI, reads the first search hit | 34/35 | 4/18 |
 
-The first 35 cases are easy enough to pass without AI, which is why the harder ones exist. [Evals](docs/evals.md) has the scoring rules, the known failure and the results for smaller models.
+The first 35 cases are easy enough to pass without AI, which is why the harder ones exist. [Evals](docs/evals.md) has the scoring rules, how much a score moves between runs, and the results for smaller models.
 
 ## Documentation
 

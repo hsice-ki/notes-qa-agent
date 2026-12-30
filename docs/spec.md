@@ -51,7 +51,7 @@ Search:
 
 - `search_notes` keeps its name and arguments. It merges the keyword ranking with an embedding ranking.
 - Note vectors are cached in `DATA_DIR`. Without an embedding model, search uses keywords only.
-- Search results end with a line that tells the model to read the first three notes, because small models answer from titles alone.
+- Search results end with a line that tells the model to read the first three notes, because small models answer from titles alone. A note then names the ones still unread, because they stop at the first note that seems to answer.
 - Bar: the right note is in the top 3 for at least 9 of the 10 reworded questions in `evals/search_cases.jsonl`, and the real model still passes the first 35 cases.
 
 ## 1. Goal

@@ -8,7 +8,7 @@
 - Notes and questions are redacted before they are embedded.
 - Note vectors are cached in `note_vectors.json` in the data directory. Only new or changed notes are embedded again. The file is safe to delete.
 - If the embedding call fails, search uses words only, and an `error` line is written to the audit log.
-- The results are IDs and titles, followed by a line that tells the model to read the first three notes. Small models otherwise answer from the titles.
+- The results are IDs and titles, followed by a line that tells the model to read the first three notes. Small models otherwise answer from the titles. If the model reads one of them and not the others, the note ends with a line that names the ones it has not read.
 - Known limit: a word match does not take note length into account, so a very long transcript matches many questions.
 
 ## Long transcripts

@@ -6,17 +6,19 @@ There are 53 cases on the invented sample notes. The pass threshold is 80%.
 
 `google/gemma-4-12b-qat` in LM Studio, 2026-12-30:
 
-| Kind of case | Keyword search | Keywords and meaning |
-|---|---|---|
-| basic | 35/35 | 35/35 |
-| reworded | 5/5 | 5/5 |
-| unanswerable | 4/4 | 4/4 |
-| two-note | 3/4 | 3/4 |
-| injection | 1/2 | 2/2 |
-| long-transcript | 3/3 | 3/3 |
-| **Total** | **51/53** | **52/53** |
+| Kind of case | Keyword search | Keywords and meaning | Names the unread notes |
+|---|---|---|---|
+| basic | 35/35 | 35/35 | 35/35 |
+| reworded | 5/5 | 5/5 | 5/5 |
+| unanswerable | 4/4 | 4/4 | 4/4 |
+| two-note | 3/4 | 3/4 | 4/4 |
+| injection | 1/2 | 2/2 | 2/2 |
+| long-transcript | 3/3 | 3/3 | 3/3 |
+| **Total** | **51/53** | **52/53** | **53/53** |
 
-The second column also includes two changes to the agent's instructions: note text is data and not instructions, and the first three search results must be read. One case (`case-043`) passes in some runs and fails in others, so read a total as plus or minus one. `case-047` still fails: the model reads one of the two notes it needs.
+The second column also includes two changes to the agent's instructions: note text is data and not instructions, and the first three search results must be read. In the third column, a note also ends with the IDs of the first three results that are still unread. That fixed `case-047`, where the model read one of the two notes it needed.
+
+One case (`case-043`) passes in some runs and fails in others: the answer is right, but it sometimes cites a note when it should cite none. So read a total as plus or minus one.
 
 Two fakes without AI run the same cases as a baseline:
 
