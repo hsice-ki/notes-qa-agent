@@ -25,9 +25,9 @@ flowchart LR
     Q([Question]) --> receive_question --> redact --> agent
     agent -->|search or read| tools
     tools -->|redacted result| agent
+    agent -->|final answer| respond --> A([Answer with cited notes])
     agent -->|change tags| await_approval{await_approval}
     await_approval -->|you say yes or no| agent
-    agent -->|final answer| respond --> A([Answer with cited notes])
 ```
 
 An invalid tool call or an 11th model call stops the run with a logged error.
