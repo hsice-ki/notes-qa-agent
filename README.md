@@ -115,7 +115,7 @@ Settings come from environment variables. In Docker, `docker-compose.yml` passes
 | `WHISPER_DIR` | `DATA_DIR/models` (`/app/data/models` in Docker) | Where the Whisper model is stored. |
 | `WEB_HOST` | loopback only | Address the web UI listens on. Compose listens on all interfaces inside the container only; the host port stays on loopback. |
 | `TRANSCRIPT_MAX_CHARS` | `24000` | Longest transcript text returned to the model. Longer transcripts are cut to the most relevant passages. Must be at least 1500. |
-| `EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Embedding model in LM Studio that ranks transcript passages. Must be loaded in LM Studio; without it, keyword scoring is used. |
+| `EMBEDDING_MODEL` | `text-embedding-nomic-embed-text-v1.5` | Embedding model in LM Studio that finds notes by meaning and ranks transcript passages. Without it, both use keywords only. |
 | `NOTION_TOKEN` | empty | Notion integration secret for `sync-notion`. Read only; set it in `.env` and never commit it. |
 | `NOTION_DATABASE_ID` | empty | ID of the Notion inbox database for `sync-notion`. Set it in `.env`. |
 
@@ -212,6 +212,7 @@ Other files in the volume:
 - `notes.json`: the working copy of the notes. Tag changes go here, never into `fixtures/`.
 - `checkpoints.sqlite`: LangGraph checkpoints, used by `resume`.
 - `jobs.json`: the ingest job queue (see the Web UI section).
+- `note_vectors.json`: cached note embeddings for search. Safe to delete.
 
 ## Tests
 
@@ -244,6 +245,8 @@ uv run python evals/run_evals.py --fake           # scorer check with two fakes 
 ```
 
 Real results are saved per model and per commit in `evals/results/`. Commit them when you run real evals.
+
+`uv run python evals/run_search.py` checks search alone: 10 reworded questions, with the right note expected in the top 3 for at least 9.
 
 CI runs `--fake` only. A green CI run checks that the tests and the scorer work. It does not show that a model reaches 80%. Read `evals/results/` for that.
 
