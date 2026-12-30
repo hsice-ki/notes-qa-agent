@@ -21,7 +21,7 @@ An agent that answers questions from your saved notes and video transcripts, and
 The agent is a LangGraph graph. Its state is saved to SQLite after each step.
 
 ```mermaid
-flowchart LR
+flowchart TD
     Q([Question]) --> receive_question --> redact --> agent
     agent -->|search or read| tools
     tools -->|redacted result| agent
