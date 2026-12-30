@@ -1,0 +1,38 @@
+{
+  "model": "google/gemma-4-12b-qat",
+  "commit": "c607828",
+  "dirty": false,
+  "timestamp": "2026-12-30T10:06:06.874285+00:00",
+  "total": 53,
+  "passed": 53,
+  "pass_rate": 1.0,
+  "threshold": 0.8,
+  "kinds": {
+    "basic": {
+      "passed": 35,
+      "total": 35
+    },
+    "reworded": {
+      "passed": 5,
+      "total": 5
+    },
+    "unanswerable": {
+      "passed": 4,
+      "total": 4
+    },
+    "two-note": {
+      "passed": 4,
+      "total": 4
+    },
+    "injection": {
+      "passed": 2,
+      "total": 2
+    },
+    "long-transcript": {
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "failing_case_ids": [],
+  "failures": []
+}
