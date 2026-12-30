@@ -1,0 +1,10 @@
+{"query": "Where did we go boating?", "expected_note_id": "note-013"}
+{"query": "How often do I give my bread culture something to eat?", "expected_note_id": "note-001"}
+{"query": "What fungus attacked my veggies last summer?", "expected_note_id": "note-003"}
+{"query": "How much cash should I put aside in case I lose my job?", "expected_note_id": "note-008"}
+{"query": "How do I stop ads on every device in the house?", "expected_note_id": "note-019"}
+{"query": "How do I get my chef's knife razor sharp?", "expected_note_id": "note-012"}
+{"query": "How hard should easy jogging feel?", "expected_note_id": "note-021"}
+{"query": "Which creatures turn kitchen scraps into plant food?", "expected_note_id": "note-017"}
+{"query": "When should I swap my old trainers for a new pair?", "expected_note_id": "note-005"}
+{"query": "What sweet thing did I eat on my trip to Portugal?", "expected_note_id": "note-004"}
