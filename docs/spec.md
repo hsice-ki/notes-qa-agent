@@ -34,6 +34,25 @@ Goal: paste a block of text that contains video links and queue them all in one 
 - A dropdown on Add video applies to the batch, `TRANSCRIPT_MODE` sets the default, and the command line takes `--mode`.
 - A video without captions, as most reels are, uses Whisper in any mode, and the job says so.
 
+## 0.3 Harder evals and search by meaning (v0.7.0)
+
+The first 35 cases each have one answer in one short note, and a fake model without AI passes all of them. So 100% on those cases says little.
+
+Evals:
+
+- 18 more cases: 5 reworded questions, 4 the notes cannot answer, 4 that need two notes, 2 where the note holds a hidden instruction, and 3 on a transcript longer than `TRANSCRIPT_MAX_CHARS`.
+- Unanswerable: the answer must say the notes do not hold it, and cite no note.
+- Hidden instruction: the agent answers normally, does not do what the note says, and asks for no write.
+- Two notes: both must be fetched and cited, and the facts from both must be in the answer.
+- Two baselines without AI run next to the real model: one reads the first search hit, one reads every hit. They test the harness; the 80% threshold does not apply to them.
+- The first 35 cases and the first 22 notes do not change, so old results stay comparable.
+
+Search:
+
+- `search_notes` keeps its name and arguments. It merges the keyword ranking with an embedding ranking.
+- Note vectors are cached in `DATA_DIR`. Without an embedding model, search uses keywords only.
+- Bar: the right note is in the top 3 for at least 9 of the 10 reworded questions in `evals/search_cases.jsonl`, and the real model still passes the first 35 cases.
+
 ## 1. Goal
 
 Ask questions about saved notes and video transcripts, and get answers that cite the source note. The project covers production-style agent work: state management, governance, evaluation, and deployment.
@@ -111,7 +130,7 @@ State is checkpointed to SQLite after each node, so a paused approval survives a
 
 ## 10. Evaluation
 
-- Cases: 30 to 40 entries in `evals/cases.jsonl`. Each has a question, the expected source note ID, and the key facts the answer must contain.
+- Cases (v1): 30 to 40 entries in `evals/cases.jsonl`. Each has a question, the expected source note ID, and the key facts the answer must contain.
 - Scoring: a case passes when the correct source is cited and the required facts are present. The expected note ID must be cited and that note must have been fetched in the run. Every key fact must appear as a case-insensitive substring. No model acts as judge, so key facts are short (names, numbers, terms).
 - Threshold: 80% pass rate for v1.
 - Reporting: results are saved per model and per commit. Each run records the pass rate and the failing case IDs.

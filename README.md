@@ -240,7 +240,7 @@ Eval cases are in `evals/cases.jsonl`. Each case has a question, the note ID the
 ```
 uv run python evals/run_evals.py                  # real model from MODEL_NAME, via LMSTUDIO_BASE_URL
 uv run python evals/run_evals.py --model A B      # compare several models
-uv run python evals/run_evals.py --fake           # scorer check with a fake model, no LM Studio
+uv run python evals/run_evals.py --fake           # scorer check with two fakes that have no AI
 ```
 
 Real results are saved per model and per commit in `evals/results/`. Commit them when you run real evals.
